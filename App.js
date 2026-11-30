@@ -9,19 +9,25 @@ import BookingScreen from './src/screens/BookingScreen';
 import BookingDetailsScreen from './src/screens/BookingDetailsScreen';
 import AgreementScreen from './src/screens/AgreementScreen';
 import ContractScreen from './src/screens/ContractScreen';
+import MyBookingsScreen from './src/screens/MyBookingsScreen';
 import AdminDashboardScreen from './src/screens/AdminDashboardScreen';
 import StaffDashboardScreen from './src/screens/StaffDashboardScreen';
+import { SAMPLE_BOOKINGS } from './src/data';
 import { COLORS } from './src/theme';
 
 export default function App() {
   const [route, setRoute] = useState('LOGIN');
   const [user, setUser] = useState(null);
   const [navigationData, setNavigationData] = useState(null);
+  const [bookings, setBookings] = useState(SAMPLE_BOOKINGS);
 
   const navigate = (screenName, data = null) => {
     setRoute(screenName);
     setNavigationData(data);
   };
+
+  const addBooking = (b) =>
+    setBookings((prev) => [...prev, { ...b, id: `BK-${1001 + prev.length}` }]);
 
   const handleLogin = (u) => {
     setUser(u);
@@ -47,6 +53,10 @@ export default function App() {
         <DashboardScreen user={user} onNavigate={navigate} />
       )}
 
+      {route === 'MY_BOOKINGS' && user && (
+        <MyBookingsScreen user={user} bookings={bookings} onNavigate={navigate} />
+      )}
+
       {route === 'PACKAGES' && user && (
         <PackageCatalogScreen onNavigate={navigate} />
       )}
@@ -65,6 +75,7 @@ export default function App() {
           data={navigationData}
           user={user}
           onNavigate={navigate}
+          onAddBooking={addBooking}
           onBack={() => navigate('PACKAGE_DETAILS', navigationData.package)}
         />
       )}

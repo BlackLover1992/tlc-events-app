@@ -1,10 +1,17 @@
 import React, { useState } from 'react';
-import { StyleSheet, View, Text, TouchableOpacity, ScrollView, Alert, Platform } from 'react-native';
+import { StyleSheet, View, Text, TouchableOpacity, ScrollView, Platform } from 'react-native';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { COLORS } from '../theme';
 import { MOTIFS } from '../data';
+import { showAlert } from '../notify';
 
-export default function BookingScreen({ data, onNavigate, onBack }) {
+const toISODate = (d) => {
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${d.getFullYear()}-${m}-${day}`;
+};
+
+export default function BookingScreen({ data, user, onNavigate, onBack, onAddBooking }) {
   const [selectedMotif, setSelectedMotif] = useState(null);
   const [date, setDate] = useState(new Date());
   const [showPicker, setShowPicker] = useState(false);
@@ -25,22 +32,29 @@ export default function BookingScreen({ data, onNavigate, onBack }) {
 
   const handleSubmit = () => {
     if (!selectedMotif) {
-      Alert.alert('Please select a motif');
+      showAlert('Please select a motif');
       return;
     }
 
-    // Package the inquiry data with a "New Inquiry" status for the Admin/Staff
-    const inquiryData = {
-      ...data,
-      motif: selectedMotif,
-      eventDate: formatDate(date),
+    const pkg = data.package;
+    onAddBooking({
+      clientName: user.name,
+      eventType: pkg.categoryName,
+      packageName: pkg.name,
+      motifName: selectedMotif.name,
+      eventDate: toISODate(date),
+      venue: 'To be confirmed',
+      guestCount: null,
+      totalAmount: pkg.price,
+      downPaymentPaid: 0,
       status: 'New Inquiry',
-    };
+      assignedStaff: 'Unassigned',
+    });
 
-    Alert.alert(
+    showAlert(
       'Inquiry Submitted!',
-      'Your booking inquiry has been successfully sent to the TLC Staff and Admin. You will be notified once your date and motif are confirmed.',
-      [{ text: 'OK', onPress: () => onNavigate('DASHBOARD') }]
+      'Your inquiry has been sent to the TLC team. You will be notified once your date and motif are confirmed.',
+      () => onNavigate('MY_BOOKINGS')
     );
   };
 
@@ -51,12 +65,34 @@ export default function BookingScreen({ data, onNavigate, onBack }) {
       </TouchableOpacity>
 
       <Text style={styles.header}>Select Event Date</Text>
-      
-      <TouchableOpacity style={styles.dateBtn} onPress={() => setShowPicker(true)}>
-        <Text style={styles.dateText}>{formatDate(date)}</Text>
-      </TouchableOpacity>
 
-      {showPicker && (
+      {Platform.OS === 'web' ? (
+        <input
+          type="date"
+          value={toISODate(date)}
+          min={toISODate(new Date())}
+          onChange={(e) => {
+            if (e.target.value) setDate(new Date(`${e.target.value}T00:00:00`));
+          }}
+          style={{
+            backgroundColor: 'white',
+            padding: 18,
+            borderRadius: 10,
+            marginBottom: 15,
+            border: `1px solid ${COLORS.soft}`,
+            fontSize: 16,
+            color: COLORS.plum,
+            width: '100%',
+            boxSizing: 'border-box',
+          }}
+        />
+      ) : (
+        <TouchableOpacity style={styles.dateBtn} onPress={() => setShowPicker(true)}>
+          <Text style={styles.dateText}>{formatDate(date)}</Text>
+        </TouchableOpacity>
+      )}
+
+      {Platform.OS !== 'web' && showPicker && (
         <DateTimePicker
           value={date}
           mode="date"
@@ -66,7 +102,7 @@ export default function BookingScreen({ data, onNavigate, onBack }) {
         />
       )}
 
-      {showPicker && Platform.OS === 'ios' && (
+      {Platform.OS === 'ios' && showPicker && (
         <TouchableOpacity style={styles.doneBtn} onPress={() => setShowPicker(false)}>
           <Text style={styles.doneText}>Confirm Date</Text>
         </TouchableOpacity>
@@ -75,12 +111,14 @@ export default function BookingScreen({ data, onNavigate, onBack }) {
       <Text style={styles.header}>Select Motif</Text>
       <View style={styles.grid}>
         {MOTIFS.map((m) => (
-          <TouchableOpacity 
-            key={m.id} 
-            style={[styles.card, selectedMotif?.id === m.id && styles.selected]} 
+          <TouchableOpacity
+            key={m.id}
+            style={[styles.card, selectedMotif?.id === m.id && styles.selected]}
             onPress={() => setSelectedMotif(m)}
           >
-            <Text style={[styles.cardText, selectedMotif?.id === m.id && styles.selectedText]}>{m.name}</Text>
+            <Text style={[styles.cardText, selectedMotif?.id === m.id && styles.selectedText]}>
+              {m.name}
+            </Text>
           </TouchableOpacity>
         ))}
       </View>
@@ -97,15 +135,29 @@ const styles = StyleSheet.create({
   backBtn: { marginTop: 20, marginBottom: 10 },
   back: { fontSize: 16, color: COLORS.rose, fontWeight: 'bold' },
   header: { fontSize: 20, fontWeight: 'bold', color: COLORS.plum, marginBottom: 15 },
-  dateBtn: { backgroundColor: 'white', padding: 18, borderRadius: 10, marginBottom: 15, borderWidth: 1, borderColor: COLORS.soft },
+  dateBtn: {
+    backgroundColor: 'white',
+    padding: 18,
+    borderRadius: 10,
+    marginBottom: 15,
+    borderWidth: 1,
+    borderColor: COLORS.soft,
+  },
   dateText: { fontSize: 16, color: COLORS.plum, fontWeight: '600' },
   doneBtn: { backgroundColor: COLORS.blush, padding: 12, borderRadius: 10, alignItems: 'center', marginBottom: 15 },
   doneText: { color: 'white', fontWeight: 'bold' },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginBottom: 20 },
-  card: { padding: 15, backgroundColor: 'white', borderRadius: 10, width: '47%', borderWidth: 1, borderColor: COLORS.soft },
+  card: {
+    padding: 15,
+    backgroundColor: 'white',
+    borderRadius: 10,
+    width: '47%',
+    borderWidth: 1,
+    borderColor: COLORS.soft,
+  },
   selected: { backgroundColor: COLORS.rose, borderColor: COLORS.rose },
   cardText: { fontSize: 13, color: COLORS.plum, fontWeight: '600' },
   selectedText: { color: 'white' },
   btn: { backgroundColor: COLORS.rose, padding: 18, borderRadius: 10, alignItems: 'center', marginBottom: 40 },
-  btnText: { color: 'white', fontWeight: 'bold', fontSize: 16 }
+  btnText: { color: 'white', fontWeight: 'bold', fontSize: 16 },
 });
