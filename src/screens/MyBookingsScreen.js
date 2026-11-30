@@ -1,6 +1,8 @@
 import React from 'react';
-import { StyleSheet, View, Text, TouchableOpacity, ScrollView } from 'react-native';
+import { StyleSheet, View, Text, TouchableOpacity } from 'react-native';
 import { COLORS } from '../theme';
+import Page from '../components/Page';
+import { useResponsive, colWidth } from '../useResponsive';
 
 const STATUS_COLORS = {
   'New Inquiry': '#C98A1B',
@@ -24,10 +26,12 @@ const footerText = (status) => {
 };
 
 export default function MyBookingsScreen({ bookings, onNavigate }) {
+  const { isWide, isDesktop } = useResponsive();
+  const cols = isDesktop ? 3 : isWide ? 2 : 1;
   const mine = [...bookings].reverse();
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={{ padding: 20 }}>
+    <Page maxWidth={1100}>
       <TouchableOpacity onPress={() => onNavigate('DASHBOARD')} style={styles.backBtn}>
         <Text style={styles.back}>‹ Back to Dashboard</Text>
       </TouchableOpacity>
@@ -45,44 +49,45 @@ export default function MyBookingsScreen({ bookings, onNavigate }) {
           </TouchableOpacity>
         </View>
       ) : (
-        mine.map((b) => {
-          const color = STATUS_COLORS[b.status] || COLORS.gray;
-          return (
-            <TouchableOpacity
-              key={b.id}
-              style={styles.card}
-              onPress={() => onNavigate('MY_BOOKING_DETAIL', b)}
-              activeOpacity={0.85}
-            >
-              <View style={styles.row}>
-                <Text style={styles.bookingId}>{b.id}</Text>
-                <View style={[styles.badge, { backgroundColor: color }]}>
-                  <Text style={styles.badgeText}>{b.status}</Text>
+        <View style={styles.grid}>
+          {mine.map((b) => {
+            const color = STATUS_COLORS[b.status] || COLORS.gray;
+            return (
+              <TouchableOpacity
+                key={b.id}
+                style={[styles.card, { width: colWidth(cols) }]}
+                onPress={() => onNavigate('MY_BOOKING_DETAIL', b)}
+                activeOpacity={0.85}
+              >
+                <View style={styles.row}>
+                  <Text style={styles.bookingId}>{b.id}</Text>
+                  <View style={[styles.badge, { backgroundColor: color }]}>
+                    <Text style={styles.badgeText}>{b.status}</Text>
+                  </View>
                 </View>
-              </View>
-              <Text style={styles.pkgName}>{b.packageName}</Text>
-              <Text style={styles.meta}>{b.eventType}</Text>
-              <Text style={styles.meta}>📅 {prettyDate(b.eventDate)}</Text>
-              <Text style={styles.hint}>{footerText(b.status)}</Text>
-            </TouchableOpacity>
-          );
-        })
+                <Text style={styles.pkgName}>{b.packageName}</Text>
+                <Text style={styles.meta}>{b.eventType}</Text>
+                <Text style={styles.meta}>📅 {prettyDate(b.eventDate)}</Text>
+                <Text style={styles.hint}>{footerText(b.status)}</Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
       )}
-    </ScrollView>
+    </Page>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: COLORS.pearl },
-  backBtn: { marginTop: 20, marginBottom: 10 },
+  backBtn: { marginTop: 4, marginBottom: 10 },
   back: { fontSize: 16, color: COLORS.rose, fontWeight: 'bold' },
   header: { fontSize: 26, fontWeight: 'bold', color: COLORS.plum },
   subHeader: { fontSize: 14, color: COLORS.gray, marginTop: 4, marginBottom: 20 },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 16 },
   card: {
     backgroundColor: 'white',
     borderRadius: 16,
     padding: 18,
-    marginBottom: 14,
     borderWidth: 1,
     borderColor: COLORS.soft,
   },

@@ -1,10 +1,13 @@
 import React, { useState } from 'react';
-import { StyleSheet, View, Text, TouchableOpacity, ScrollView } from 'react-native';
+import { StyleSheet, View, Text, TouchableOpacity } from 'react-native';
 import { COLORS } from '../theme';
 import { SAMPLE_CHECKLIST } from '../data';
 import { showAlert } from '../notify';
+import Page from '../components/Page';
+import { useResponsive } from '../useResponsive';
 
 export default function StaffDashboardScreen({ user, bookings, onUpdateBooking, onRefresh, onNavigate }) {
+  const { isWide, isDesktop } = useResponsive();
   const [checklist, setChecklist] = useState(SAMPLE_CHECKLIST);
   const [busy, setBusy] = useState(false);
 
@@ -33,7 +36,7 @@ export default function StaffDashboardScreen({ user, bookings, onUpdateBooking, 
   };
 
   return (
-    <ScrollView style={styles.container} showsVerticalScrollIndicator={false}>
+    <Page maxWidth={1100}>
       {/* Header */}
       <View style={styles.header}>
         <View>
@@ -44,80 +47,87 @@ export default function StaffDashboardScreen({ user, bookings, onUpdateBooking, 
           <TouchableOpacity style={styles.logoutBtn} onPress={onRefresh}>
             <Text style={styles.logoutText}>Refresh</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={styles.logoutBtn} onPress={() => onNavigate('LOGIN')}>
-            <Text style={styles.logoutText}>Logout</Text>
-          </TouchableOpacity>
+          {!isWide && (
+            <TouchableOpacity style={styles.logoutBtn} onPress={() => onNavigate('LOGIN')}>
+              <Text style={styles.logoutText}>Logout</Text>
+            </TouchableOpacity>
+          )}
         </View>
       </View>
 
-      {/* Assigned Events Section */}
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>My Assigned Events</Text>
-        {assignedEvents.length === 0 && (
-          <Text style={styles.emptyText}>No events are assigned to you yet.</Text>
-        )}
-        {assignedEvents.map((event) => (
-          <View key={event.id} style={styles.eventCard}>
-            <View style={styles.cardHeader}>
-              <Text style={styles.eventType}>{event.eventType}</Text>
-              <Text style={styles.statusBadge}>{event.status}</Text>
-            </View>
-            <Text style={styles.clientName}>{event.clientName}</Text>
-            <Text style={styles.detailText}><Text style={styles.bold}>Package:</Text> {event.packageName}</Text>
-            <Text style={styles.detailText}><Text style={styles.bold}>Date:</Text> {event.eventDate}</Text>
-            <Text style={styles.detailText}><Text style={styles.bold}>Venue:</Text> {event.venue}</Text>
-            <Text style={styles.detailText}><Text style={styles.bold}>Motif:</Text> {event.motifName}</Text>
+      <View style={isDesktop ? styles.twoCol : null}>
+        {/* Assigned Events Section */}
+        <View style={[styles.section, isDesktop && styles.leftCol]}>
+          <Text style={styles.sectionTitle}>My Assigned Events</Text>
+          {assignedEvents.length === 0 && (
+            <Text style={styles.emptyText}>No events are assigned to you yet.</Text>
+          )}
+          {assignedEvents.map((event) => (
+            <View key={event.id} style={styles.eventCard}>
+              <View style={styles.cardHeader}>
+                <Text style={styles.eventType}>{event.eventType}</Text>
+                <Text style={styles.statusBadge}>{event.status}</Text>
+              </View>
+              <Text style={styles.clientName}>{event.clientName}</Text>
+              <Text style={styles.detailText}><Text style={styles.bold}>Package:</Text> {event.packageName}</Text>
+              <Text style={styles.detailText}><Text style={styles.bold}>Date:</Text> {event.eventDate}</Text>
+              <Text style={styles.detailText}><Text style={styles.bold}>Venue:</Text> {event.venue}</Text>
+              <Text style={styles.detailText}><Text style={styles.bold}>Motif:</Text> {event.motifName}</Text>
 
-            {event.status === 'In Preparation' && (
-              <TouchableOpacity
-                style={[styles.completeBtn, busy && styles.disabled]}
-                disabled={busy}
-                onPress={() => handleComplete(event)}
-              >
-                <Text style={styles.completeBtnText}>Mark as Completed</Text>
-              </TouchableOpacity>
-            )}
-          </View>
-        ))}
-      </View>
-
-      {/* Pre-Event Preparation Checklist */}
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Event Coordination Checklist</Text>
-        <Text style={styles.subtitle}>Tap tasks to toggle completion status</Text>
-
-        {checklist.map((item) => (
-          <TouchableOpacity
-            key={item.id}
-            style={[styles.checkItem, item.completed && styles.checkItemCompleted]}
-            onPress={() => toggleTask(item.id)}
-          >
-            <View style={[styles.checkbox, item.completed && styles.checkboxDone]}>
-              {item.completed && <Text style={styles.checkmark}>✓</Text>}
+              {event.status === 'In Preparation' && (
+                <TouchableOpacity
+                  style={[styles.completeBtn, busy && styles.disabled]}
+                  disabled={busy}
+                  onPress={() => handleComplete(event)}
+                >
+                  <Text style={styles.completeBtnText}>Mark as Completed</Text>
+                </TouchableOpacity>
+              )}
             </View>
-            <View style={styles.taskTextContainer}>
-              <Text style={[styles.taskTitle, item.completed && styles.taskDoneTitle]}>
-                {item.task}
-              </Text>
-              <Text style={styles.taskCategory}>{item.category}</Text>
-            </View>
-          </TouchableOpacity>
-        ))}
+          ))}
+        </View>
+
+        {/* Pre-Event Preparation Checklist */}
+        <View style={[styles.section, isDesktop && styles.rightCol]}>
+          <Text style={styles.sectionTitle}>Event Coordination Checklist</Text>
+          <Text style={styles.subtitle}>Tap tasks to toggle completion status</Text>
+
+          {checklist.map((item) => (
+            <TouchableOpacity
+              key={item.id}
+              style={[styles.checkItem, item.completed && styles.checkItemCompleted]}
+              onPress={() => toggleTask(item.id)}
+            >
+              <View style={[styles.checkbox, item.completed && styles.checkboxDone]}>
+                {item.completed && <Text style={styles.checkmark}>✓</Text>}
+              </View>
+              <View style={styles.taskTextContainer}>
+                <Text style={[styles.taskTitle, item.completed && styles.taskDoneTitle]}>
+                  {item.task}
+                </Text>
+                <Text style={styles.taskCategory}>{item.category}</Text>
+              </View>
+            </TouchableOpacity>
+          ))}
+        </View>
       </View>
 
       <View style={styles.bottomSpacer} />
-    </ScrollView>
+    </Page>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: COLORS.pearl, padding: 16 },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20, marginTop: 10 },
   headerActions: { flexDirection: 'row', alignItems: 'center' },
   brandTitle: { fontSize: 24, fontWeight: 'bold', color: COLORS.rose },
   roleTag: { fontSize: 13, color: COLORS.plum, fontWeight: '600' },
   logoutBtn: { padding: 8 },
   logoutText: { color: COLORS.rose, fontWeight: 'bold' },
+
+  twoCol: { flexDirection: 'row', gap: 24, alignItems: 'flex-start' },
+  leftCol: { flex: 1.2 },
+  rightCol: { flex: 1 },
 
   section: { marginBottom: 24, gap: 10 },
   sectionTitle: { fontSize: 18, fontWeight: 'bold', color: COLORS.plum },

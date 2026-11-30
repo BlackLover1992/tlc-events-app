@@ -13,6 +13,8 @@ import MyBookingsScreen from './src/screens/MyBookingsScreen';
 import MyBookingDetailScreen from './src/screens/MyBookingDetailScreen';
 import AdminDashboardScreen from './src/screens/AdminDashboardScreen';
 import StaffDashboardScreen from './src/screens/StaffDashboardScreen';
+import DesktopNav from './src/components/DesktopNav';
+import { useResponsive } from './src/useResponsive';
 import {
   fetchBookings,
   createBooking,
@@ -21,7 +23,18 @@ import {
 import { signOut, restoreSession } from './src/authApi';
 import { COLORS } from './src/theme';
 
+// Screens not redesigned yet: on desktop they sit in a centered, narrower column
+const NARROW_ROUTES = [
+  'PACKAGES',
+  'PACKAGE_DETAILS',
+  'BOOKING',
+  'BOOKING_DETAILS',
+  'AGREEMENT',
+  'CONTRACT',
+];
+
 export default function App() {
+  const { isWide } = useResponsive();
   const [route, setRoute] = useState('LOGIN');
   const [user, setUser] = useState(null);
   const [navigationData, setNavigationData] = useState(null);
@@ -106,108 +119,118 @@ export default function App() {
     );
   }
 
+  const narrow = isWide && NARROW_ROUTES.includes(route);
+
   return (
     <View style={[styles.container, { backgroundColor: COLORS.pearl }]}>
       <StatusBar style="auto" backgroundColor={COLORS.blush} />
 
-      {route === 'LOGIN' && (
-        <LoginScreen onLogin={handleLogin} />
+      {isWide && user && route !== 'LOGIN' && (
+        <DesktopNav user={user} route={route} onNavigate={navigate} />
       )}
 
-      {/* CLIENT ROUTES */}
-      {route === 'DASHBOARD' && user && (
-        <DashboardScreen user={user} onNavigate={navigate} />
-      )}
+      <View style={[styles.body, narrow && styles.narrow]}>
+        {route === 'LOGIN' && (
+          <LoginScreen onLogin={handleLogin} />
+        )}
 
-      {route === 'MY_BOOKINGS' && user && (
-        <MyBookingsScreen user={user} bookings={bookings} onNavigate={navigate} />
-      )}
+        {/* CLIENT ROUTES */}
+        {route === 'DASHBOARD' && user && (
+          <DashboardScreen user={user} onNavigate={navigate} />
+        )}
 
-      {route === 'MY_BOOKING_DETAIL' && navigationData && user && (
-        <MyBookingDetailScreen
-          user={user}
-          booking={navigationData}
-          bookings={bookings}
-          onNavigate={navigate}
-        />
-      )}
+        {route === 'MY_BOOKINGS' && user && (
+          <MyBookingsScreen user={user} bookings={bookings} onNavigate={navigate} />
+        )}
 
-      {route === 'PACKAGES' && user && (
-        <PackageCatalogScreen onNavigate={navigate} />
-      )}
+        {route === 'MY_BOOKING_DETAIL' && navigationData && user && (
+          <MyBookingDetailScreen
+            user={user}
+            booking={navigationData}
+            bookings={bookings}
+            onNavigate={navigate}
+          />
+        )}
 
-      {route === 'PACKAGE_DETAILS' && navigationData && user && (
-        <PackageDetailsScreen
-          package={navigationData}
-          user={user}
-          onNavigate={navigate}
-          onBack={() => navigate('PACKAGES')}
-        />
-      )}
+        {route === 'PACKAGES' && user && (
+          <PackageCatalogScreen onNavigate={navigate} />
+        )}
 
-      {route === 'BOOKING' && navigationData && user && (
-        <BookingScreen
-          data={navigationData}
-          user={user}
-          onNavigate={navigate}
-          onAddBooking={addBooking}
-          onBack={() => navigate('PACKAGE_DETAILS', navigationData.package)}
-        />
-      )}
+        {route === 'PACKAGE_DETAILS' && navigationData && user && (
+          <PackageDetailsScreen
+            package={navigationData}
+            user={user}
+            onNavigate={navigate}
+            onBack={() => navigate('PACKAGES')}
+          />
+        )}
 
-      {route === 'BOOKING_DETAILS' && navigationData && user && (
-        <BookingDetailsScreen
-          data={navigationData}
-          user={user}
-          onNavigate={navigate}
-          onBack={() => navigate('BOOKING', navigationData)}
-        />
-      )}
+        {route === 'BOOKING' && navigationData && user && (
+          <BookingScreen
+            data={navigationData}
+            user={user}
+            onNavigate={navigate}
+            onAddBooking={addBooking}
+            onBack={() => navigate('PACKAGE_DETAILS', navigationData.package)}
+          />
+        )}
 
-      {route === 'AGREEMENT' && navigationData && user && (
-        <AgreementScreen
-          data={navigationData}
-          user={user}
-          onNavigate={navigate}
-          onBack={() => navigate('BOOKING_DETAILS', navigationData)}
-        />
-      )}
+        {route === 'BOOKING_DETAILS' && navigationData && user && (
+          <BookingDetailsScreen
+            data={navigationData}
+            user={user}
+            onNavigate={navigate}
+            onBack={() => navigate('BOOKING', navigationData)}
+          />
+        )}
 
-      {route === 'CONTRACT' && navigationData && user && (
-        <ContractScreen
-          data={navigationData}
-          user={user}
-          onNavigate={navigate}
-        />
-      )}
+        {route === 'AGREEMENT' && navigationData && user && (
+          <AgreementScreen
+            data={navigationData}
+            user={user}
+            onNavigate={navigate}
+            onBack={() => navigate('BOOKING_DETAILS', navigationData)}
+          />
+        )}
 
-      {/* ADMIN ROUTE */}
-      {route === 'ADMIN_DASHBOARD' && user && (
-        <AdminDashboardScreen
-          user={user}
-          bookings={bookings}
-          onUpdateBooking={updateBooking}
-          onRefresh={loadBookings}
-          onNavigate={navigate}
-        />
-      )}
+        {route === 'CONTRACT' && navigationData && user && (
+          <ContractScreen
+            data={navigationData}
+            user={user}
+            onNavigate={navigate}
+          />
+        )}
 
-      {/* STAFF ROUTE */}
-      {route === 'STAFF_DASHBOARD' && user && (
-        <StaffDashboardScreen
-          user={user}
-          bookings={bookings}
-          onUpdateBooking={updateBooking}
-          onRefresh={loadBookings}
-          onNavigate={navigate}
-        />
-      )}
+        {/* ADMIN ROUTE */}
+        {route === 'ADMIN_DASHBOARD' && user && (
+          <AdminDashboardScreen
+            user={user}
+            bookings={bookings}
+            onUpdateBooking={updateBooking}
+            onRefresh={loadBookings}
+            onNavigate={navigate}
+          />
+        )}
+
+        {/* STAFF ROUTE */}
+        {route === 'STAFF_DASHBOARD' && user && (
+          <StaffDashboardScreen
+            user={user}
+            bookings={bookings}
+            onUpdateBooking={updateBooking}
+            onRefresh={loadBookings}
+            onNavigate={navigate}
+          />
+        )}
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
+  body: { flex: 1 },
+  narrow: { width: '100%', maxWidth: 760, alignSelf: 'center' },
   center: { alignItems: 'center', justifyContent: 'center' },
   splashBrand: { fontSize: 56, fontWeight: 'bold', color: COLORS.rose, letterSpacing: 3, marginBottom: 16 },
 });

@@ -1,14 +1,17 @@
 import React, { useState } from 'react';
-import { StyleSheet, View, Text, TextInput, TouchableOpacity, ScrollView } from 'react-native';
+import { StyleSheet, View, Text, TextInput, TouchableOpacity } from 'react-native';
 import { COLORS } from '../theme';
 import { MOTIFS } from '../data';
 import { showAlert } from '../notify';
+import Page from '../components/Page';
+import { useResponsive, colWidth } from '../useResponsive';
 
 // Coordinators an admin can assign. Edit this list to add staff names.
 // (Staff only see events assigned to "Elena Santos" or to the name they logged in with.)
 const STAFF_LIST = ['Elena Santos', 'TLC Coordinator'];
 
 export default function AdminDashboardScreen({ user, bookings, onUpdateBooking, onRefresh, onNavigate }) {
+  const { isWide, isDesktop } = useResponsive();
   const [activeTab, setActiveTab] = useState('OVERVIEW'); // 'OVERVIEW' | 'BOOKINGS' | 'MOTIFS'
   const [busy, setBusy] = useState(false);
   const [payInputs, setPayInputs] = useState({});
@@ -19,6 +22,10 @@ export default function AdminDashboardScreen({ user, bookings, onUpdateBooking, 
   const totalRevenue = bookings.reduce((sum, b) => sum + (b.downPaymentPaid || 0), 0);
   const pendingInquiries = pending.length;
   const confirmedEvents = bookings.filter((b) => b.status === 'Confirmed' || b.status === 'In Preparation').length;
+
+  const cardCols = isDesktop ? 2 : 1;
+  const metricCols = isDesktop ? 4 : 2;
+  const motifCols = isDesktop ? 3 : isWide ? 2 : 1;
 
   const run = async (booking, fields, okTitle, okMessage) => {
     if (busy) return;
@@ -57,7 +64,7 @@ export default function AdminDashboardScreen({ user, bookings, onUpdateBooking, 
   };
 
   return (
-    <ScrollView style={styles.container} showsVerticalScrollIndicator={false}>
+    <Page maxWidth={1200}>
       {/* Header */}
       <View style={styles.header}>
         <View>
@@ -68,14 +75,16 @@ export default function AdminDashboardScreen({ user, bookings, onUpdateBooking, 
           <TouchableOpacity style={styles.logoutBtn} onPress={onRefresh}>
             <Text style={styles.logoutText}>Refresh</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={styles.logoutBtn} onPress={() => onNavigate('LOGIN')}>
-            <Text style={styles.logoutText}>Logout</Text>
-          </TouchableOpacity>
+          {!isWide && (
+            <TouchableOpacity style={styles.logoutBtn} onPress={() => onNavigate('LOGIN')}>
+              <Text style={styles.logoutText}>Logout</Text>
+            </TouchableOpacity>
+          )}
         </View>
       </View>
 
       {/* Quick Navigation Tabs */}
-      <View style={styles.tabContainer}>
+      <View style={[styles.tabContainer, isWide && styles.tabContainerWide]}>
         <TouchableOpacity
           style={[styles.tab, activeTab === 'OVERVIEW' && styles.activeTab]}
           onPress={() => setActiveTab('OVERVIEW')}
@@ -102,25 +111,25 @@ export default function AdminDashboardScreen({ user, bookings, onUpdateBooking, 
           <Text style={styles.sectionTitle}>Financial & Event Analytics</Text>
 
           <View style={styles.metricsGrid}>
-            <View style={styles.metricCard}>
+            <View style={[styles.metricCard, { width: colWidth(metricCols) }]}>
               <Text style={styles.metricIcon}>💰</Text>
               <Text style={styles.metricValue}>₱{totalRevenue.toLocaleString()}</Text>
               <Text style={styles.metricLabel}>Collected Revenue</Text>
             </View>
 
-            <View style={styles.metricCard}>
+            <View style={[styles.metricCard, { width: colWidth(metricCols) }]}>
               <Text style={styles.metricIcon}>⏳</Text>
               <Text style={styles.metricValue}>{pendingInquiries}</Text>
               <Text style={styles.metricLabel}>Pending Inquiries</Text>
             </View>
 
-            <View style={styles.metricCard}>
+            <View style={[styles.metricCard, { width: colWidth(metricCols) }]}>
               <Text style={styles.metricIcon}>🎉</Text>
               <Text style={styles.metricValue}>{confirmedEvents}</Text>
               <Text style={styles.metricLabel}>Active Events</Text>
             </View>
 
-            <View style={styles.metricCard}>
+            <View style={[styles.metricCard, { width: colWidth(metricCols) }]}>
               <Text style={styles.metricIcon}>🎨</Text>
               <Text style={styles.metricValue}>{MOTIFS.filter((m) => m.available).length}</Text>
               <Text style={styles.metricLabel}>Active Motifs</Text>
@@ -131,34 +140,36 @@ export default function AdminDashboardScreen({ user, bookings, onUpdateBooking, 
           {pending.length === 0 && (
             <Text style={styles.emptyText}>No pending inquiries right now.</Text>
           )}
-          {pending.map((b) => (
-            <View key={b.id} style={styles.inquiryCard}>
-              <View style={styles.cardHeader}>
-                <Text style={styles.clientName}>{b.clientName}</Text>
-                <Text style={styles.statusBadge}>{b.status}</Text>
-              </View>
-              <Text style={styles.cardDetail}><Text style={styles.boldText}>Event:</Text> {b.packageName}</Text>
-              <Text style={styles.cardDetail}><Text style={styles.boldText}>Date:</Text> {b.eventDate}</Text>
-              <Text style={styles.cardDetail}><Text style={styles.boldText}>Motif:</Text> {b.motifName}</Text>
+          <View style={styles.cardGrid}>
+            {pending.map((b) => (
+              <View key={b.id} style={[styles.inquiryCard, { width: colWidth(cardCols) }]}>
+                <View style={styles.cardHeader}>
+                  <Text style={styles.clientName}>{b.clientName}</Text>
+                  <Text style={styles.statusBadge}>{b.status}</Text>
+                </View>
+                <Text style={styles.cardDetail}><Text style={styles.boldText}>Event:</Text> {b.packageName}</Text>
+                <Text style={styles.cardDetail}><Text style={styles.boldText}>Date:</Text> {b.eventDate}</Text>
+                <Text style={styles.cardDetail}><Text style={styles.boldText}>Motif:</Text> {b.motifName}</Text>
 
-              <View style={styles.actionRow}>
-                <TouchableOpacity
-                  style={[styles.actionBtn, styles.approveBtn, busy && styles.disabled]}
-                  disabled={busy}
-                  onPress={() => handleUpdateStatus(b, 'Confirmed')}
-                >
-                  <Text style={styles.actionBtnText}>Approve & Confirm</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={[styles.actionBtn, styles.declineBtn, busy && styles.disabled]}
-                  disabled={busy}
-                  onPress={() => handleUpdateStatus(b, 'Cancelled')}
-                >
-                  <Text style={styles.actionBtnText}>Decline</Text>
-                </TouchableOpacity>
+                <View style={styles.actionRow}>
+                  <TouchableOpacity
+                    style={[styles.actionBtn, styles.approveBtn, busy && styles.disabled]}
+                    disabled={busy}
+                    onPress={() => handleUpdateStatus(b, 'Confirmed')}
+                  >
+                    <Text style={styles.actionBtnText}>Approve & Confirm</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.actionBtn, styles.declineBtn, busy && styles.disabled]}
+                    disabled={busy}
+                    onPress={() => handleUpdateStatus(b, 'Cancelled')}
+                  >
+                    <Text style={styles.actionBtnText}>Decline</Text>
+                  </TouchableOpacity>
+                </View>
               </View>
-            </View>
-          ))}
+            ))}
+          </View>
         </View>
       )}
 
@@ -169,98 +180,100 @@ export default function AdminDashboardScreen({ user, bookings, onUpdateBooking, 
           {newestFirst.length === 0 && (
             <Text style={styles.emptyText}>No bookings yet.</Text>
           )}
-          {newestFirst.map((b) => {
-            const closed = b.status === 'Cancelled' || b.status === 'Completed';
-            return (
-              <View key={b.id} style={styles.bookingCard}>
-                <View style={styles.cardHeader}>
-                  <Text style={styles.bookingId}>{b.id}</Text>
-                  <Text style={[styles.statusBadge, b.status === 'Confirmed' && styles.statusConfirmed]}>
-                    {b.status}
-                  </Text>
-                </View>
-
-                <Text style={styles.clientName}>{b.clientName}</Text>
-                <Text style={styles.cardDetail}><Text style={styles.boldText}>Package:</Text> {b.packageName}</Text>
-                <Text style={styles.cardDetail}><Text style={styles.boldText}>Type:</Text> {b.eventType}</Text>
-                <Text style={styles.cardDetail}><Text style={styles.boldText}>Venue:</Text> {b.venue}</Text>
-                <Text style={styles.cardDetail}><Text style={styles.boldText}>Date:</Text> {b.eventDate}</Text>
-                <Text style={styles.cardDetail}><Text style={styles.boldText}>Quotation:</Text> ₱{b.totalAmount.toLocaleString()}</Text>
-                <Text style={styles.cardDetail}><Text style={styles.boldText}>DP Collected:</Text> ₱{b.downPaymentPaid.toLocaleString()}</Text>
-                <Text style={styles.cardDetail}><Text style={styles.boldText}>Balance:</Text> ₱{(b.totalAmount - b.downPaymentPaid).toLocaleString()}</Text>
-                <Text style={styles.cardDetail}><Text style={styles.boldText}>Coordinator:</Text> {b.assignedStaff}</Text>
-
-                {b.status === 'New Inquiry' && (
-                  <View style={styles.actionRow}>
-                    <TouchableOpacity
-                      style={[styles.actionBtn, styles.approveBtn, busy && styles.disabled]}
-                      disabled={busy}
-                      onPress={() => handleUpdateStatus(b, 'Confirmed')}
-                    >
-                      <Text style={styles.actionBtnText}>Approve & Confirm</Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      style={[styles.actionBtn, styles.declineBtn, busy && styles.disabled]}
-                      disabled={busy}
-                      onPress={() => handleUpdateStatus(b, 'Cancelled')}
-                    >
-                      <Text style={styles.actionBtnText}>Decline</Text>
-                    </TouchableOpacity>
+          <View style={styles.cardGrid}>
+            {newestFirst.map((b) => {
+              const closed = b.status === 'Cancelled' || b.status === 'Completed';
+              return (
+                <View key={b.id} style={[styles.bookingCard, { width: colWidth(cardCols) }]}>
+                  <View style={styles.cardHeader}>
+                    <Text style={styles.bookingId}>{b.id}</Text>
+                    <Text style={[styles.statusBadge, b.status === 'Confirmed' && styles.statusConfirmed]}>
+                      {b.status}
+                    </Text>
                   </View>
-                )}
 
-                {b.status === 'Confirmed' && (
-                  <TouchableOpacity
-                    style={[styles.prepBtn, busy && styles.disabled]}
-                    disabled={busy}
-                    onPress={() => handleUpdateStatus(b, 'In Preparation')}
-                  >
-                    <Text style={styles.prepBtnText}>Move to In Preparation</Text>
-                  </TouchableOpacity>
-                )}
+                  <Text style={styles.clientName}>{b.clientName}</Text>
+                  <Text style={styles.cardDetail}><Text style={styles.boldText}>Package:</Text> {b.packageName}</Text>
+                  <Text style={styles.cardDetail}><Text style={styles.boldText}>Type:</Text> {b.eventType}</Text>
+                  <Text style={styles.cardDetail}><Text style={styles.boldText}>Venue:</Text> {b.venue}</Text>
+                  <Text style={styles.cardDetail}><Text style={styles.boldText}>Date:</Text> {b.eventDate}</Text>
+                  <Text style={styles.cardDetail}><Text style={styles.boldText}>Quotation:</Text> ₱{b.totalAmount.toLocaleString()}</Text>
+                  <Text style={styles.cardDetail}><Text style={styles.boldText}>DP Collected:</Text> ₱{b.downPaymentPaid.toLocaleString()}</Text>
+                  <Text style={styles.cardDetail}><Text style={styles.boldText}>Balance:</Text> ₱{(b.totalAmount - b.downPaymentPaid).toLocaleString()}</Text>
+                  <Text style={styles.cardDetail}><Text style={styles.boldText}>Coordinator:</Text> {b.assignedStaff}</Text>
 
-                {!closed && (
-                  <View style={styles.manageBox}>
-                    <Text style={styles.manageLabel}>Assign coordinator</Text>
-                    <View style={styles.chipRow}>
-                      {STAFF_LIST.map((name) => (
-                        <TouchableOpacity
-                          key={name}
-                          style={[styles.chip, b.assignedStaff === name && styles.chipActive, busy && styles.disabled]}
-                          disabled={busy}
-                          onPress={() => handleAssign(b, name)}
-                        >
-                          <Text style={[styles.chipText, b.assignedStaff === name && styles.chipTextActive]}>
-                            {name}
-                          </Text>
-                        </TouchableOpacity>
-                      ))}
-                    </View>
-
-                    <Text style={styles.manageLabel}>Record payment</Text>
-                    <View style={styles.payRow}>
-                      <TextInput
-                        style={styles.payInput}
-                        placeholder="Amount in ₱"
-                        keyboardType="numeric"
-                        value={payInputs[b.id] || ''}
-                        onChangeText={(v) =>
-                          setPayInputs((p) => ({ ...p, [b.id]: v.replace(/[^0-9.]/g, '') }))
-                        }
-                      />
+                  {b.status === 'New Inquiry' && (
+                    <View style={styles.actionRow}>
                       <TouchableOpacity
-                        style={[styles.payBtn, busy && styles.disabled]}
+                        style={[styles.actionBtn, styles.approveBtn, busy && styles.disabled]}
                         disabled={busy}
-                        onPress={() => handleAddPayment(b)}
+                        onPress={() => handleUpdateStatus(b, 'Confirmed')}
                       >
-                        <Text style={styles.payBtnText}>Record</Text>
+                        <Text style={styles.actionBtnText}>Approve & Confirm</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        style={[styles.actionBtn, styles.declineBtn, busy && styles.disabled]}
+                        disabled={busy}
+                        onPress={() => handleUpdateStatus(b, 'Cancelled')}
+                      >
+                        <Text style={styles.actionBtnText}>Decline</Text>
                       </TouchableOpacity>
                     </View>
-                  </View>
-                )}
-              </View>
-            );
-          })}
+                  )}
+
+                  {b.status === 'Confirmed' && (
+                    <TouchableOpacity
+                      style={[styles.prepBtn, busy && styles.disabled]}
+                      disabled={busy}
+                      onPress={() => handleUpdateStatus(b, 'In Preparation')}
+                    >
+                      <Text style={styles.prepBtnText}>Move to In Preparation</Text>
+                    </TouchableOpacity>
+                  )}
+
+                  {!closed && (
+                    <View style={styles.manageBox}>
+                      <Text style={styles.manageLabel}>Assign coordinator</Text>
+                      <View style={styles.chipRow}>
+                        {STAFF_LIST.map((name) => (
+                          <TouchableOpacity
+                            key={name}
+                            style={[styles.chip, b.assignedStaff === name && styles.chipActive, busy && styles.disabled]}
+                            disabled={busy}
+                            onPress={() => handleAssign(b, name)}
+                          >
+                            <Text style={[styles.chipText, b.assignedStaff === name && styles.chipTextActive]}>
+                              {name}
+                            </Text>
+                          </TouchableOpacity>
+                        ))}
+                      </View>
+
+                      <Text style={styles.manageLabel}>Record payment</Text>
+                      <View style={styles.payRow}>
+                        <TextInput
+                          style={styles.payInput}
+                          placeholder="Amount in ₱"
+                          keyboardType="numeric"
+                          value={payInputs[b.id] || ''}
+                          onChangeText={(v) =>
+                            setPayInputs((p) => ({ ...p, [b.id]: v.replace(/[^0-9.]/g, '') }))
+                          }
+                        />
+                        <TouchableOpacity
+                          style={[styles.payBtn, busy && styles.disabled]}
+                          disabled={busy}
+                          onPress={() => handleAddPayment(b)}
+                        >
+                          <Text style={styles.payBtnText}>Record</Text>
+                        </TouchableOpacity>
+                      </View>
+                    </View>
+                  )}
+                </View>
+              );
+            })}
+          </View>
         </View>
       )}
 
@@ -268,30 +281,31 @@ export default function AdminDashboardScreen({ user, bookings, onUpdateBooking, 
       {activeTab === 'MOTIFS' && (
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Motif & Styling Inventory</Text>
-          {MOTIFS.map((m) => (
-            <View key={m.id} style={styles.motifCard}>
-              <View style={styles.motifHeader}>
-                <View style={[styles.colorBubble, { backgroundColor: m.color }]} />
-                <Text style={styles.motifName}>{m.name}</Text>
+          <View style={styles.cardGrid}>
+            {MOTIFS.map((m) => (
+              <View key={m.id} style={[styles.motifCard, { width: colWidth(motifCols) }]}>
+                <View style={styles.motifHeader}>
+                  <View style={[styles.colorBubble, { backgroundColor: m.color }]} />
+                  <Text style={styles.motifName}>{m.name}</Text>
+                </View>
+                <Text style={styles.cardDetail}>
+                  <Text style={styles.boldText}>Status:</Text> {m.available ? 'Active & Bookable' : 'Unavailable'}
+                </Text>
+                <Text style={styles.cardDetail}>
+                  <Text style={styles.boldText}>Reserved Dates:</Text> {m.reservedDates.length > 0 ? m.reservedDates.join(', ') : 'None'}
+                </Text>
               </View>
-              <Text style={styles.cardDetail}>
-                <Text style={styles.boldText}>Status:</Text> {m.available ? 'Active & Bookable' : 'Unavailable'}
-              </Text>
-              <Text style={styles.cardDetail}>
-                <Text style={styles.boldText}>Reserved Dates:</Text> {m.reservedDates.length > 0 ? m.reservedDates.join(', ') : 'None'}
-              </Text>
-            </View>
-          ))}
+            ))}
+          </View>
         </View>
       )}
 
       <View style={styles.bottomSpacer} />
-    </ScrollView>
+    </Page>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: COLORS.pearl, padding: 16 },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20, marginTop: 10 },
   headerActions: { flexDirection: 'row', alignItems: 'center' },
   brandTitle: { fontSize: 24, fontWeight: 'bold', color: COLORS.rose },
@@ -300,6 +314,7 @@ const styles = StyleSheet.create({
   logoutText: { color: COLORS.rose, fontWeight: 'bold' },
 
   tabContainer: { flexDirection: 'row', backgroundColor: COLORS.soft, borderRadius: 14, padding: 4, marginBottom: 20 },
+  tabContainerWide: { maxWidth: 560 },
   tab: { flex: 1, paddingVertical: 10, alignItems: 'center', borderRadius: 10 },
   activeTab: { backgroundColor: COLORS.rose },
   tabText: { fontSize: 13, fontWeight: 'bold', color: COLORS.plum },
@@ -310,13 +325,14 @@ const styles = StyleSheet.create({
   emptyText: { fontSize: 14, color: COLORS.gray, fontStyle: 'italic' },
 
   metricsGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
-  metricCard: { width: '48%', backgroundColor: COLORS.white, borderRadius: 16, padding: 16, alignItems: 'center', elevation: 2 },
+  metricCard: { backgroundColor: COLORS.white, borderRadius: 16, padding: 16, alignItems: 'center', elevation: 2 },
   metricIcon: { fontSize: 28, marginBottom: 6 },
   metricValue: { fontSize: 18, fontWeight: 'bold', color: COLORS.rose, marginBottom: 2 },
   metricLabel: { fontSize: 12, color: COLORS.plum },
 
+  cardGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 16 },
   inquiryCard: { backgroundColor: COLORS.white, borderRadius: 16, padding: 16, elevation: 2 },
-  bookingCard: { backgroundColor: COLORS.white, borderRadius: 16, padding: 16, elevation: 2, marginBottom: 12 },
+  bookingCard: { backgroundColor: COLORS.white, borderRadius: 16, padding: 16, elevation: 2 },
   cardHeader: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 8 },
   clientName: { fontSize: 17, fontWeight: 'bold', color: COLORS.plum },
   bookingId: { fontSize: 14, fontWeight: 'bold', color: COLORS.blush },

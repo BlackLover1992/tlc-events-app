@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { StyleSheet, View, Text, TextInput, TouchableOpacity, ScrollView, KeyboardAvoidingView, Platform } from 'react-native';
 import { COLORS } from '../theme';
 import { showAlert } from '../notify';
+import { useResponsive } from '../useResponsive';
 import {
   signIn,
   signUp,
@@ -15,30 +16,55 @@ import {
 
 const MIN_PASSWORD = 8;
 
+function BrandPanel() {
+  return (
+    <View style={styles.brandPanel}>
+      <Text style={styles.panelTitle}>TLC</Text>
+      <Text style={styles.panelSubtitle}>Events and Party Needs Shop</Text>
+      <Text style={styles.panelTagline}>Event Expert with a Big Heart</Text>
+    </View>
+  );
+}
+
 // Shared page shell (kept outside LoginScreen so inputs don't lose focus while typing)
 function FormScreen({ onBack, backLabel = '‹ Back', children }) {
-  return (
+  const { isWide } = useResponsive();
+
+  const content = (
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.container}>
       <ScrollView
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
       >
-        <TouchableOpacity
-          onPress={onBack}
-          style={styles.backButton}
-          activeOpacity={0.6}
-          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-        >
-          <Text style={styles.backText}>{backLabel}</Text>
-        </TouchableOpacity>
-        <View style={styles.formCard}>{children}</View>
+        <View style={isWide ? styles.innerWide : null}>
+          <TouchableOpacity
+            onPress={onBack}
+            style={styles.backButton}
+            activeOpacity={0.6}
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+          >
+            <Text style={styles.backText}>{backLabel}</Text>
+          </TouchableOpacity>
+          <View style={styles.formCard}>{children}</View>
+        </View>
       </ScrollView>
     </KeyboardAvoidingView>
+  );
+
+  if (!isWide) return content;
+
+  return (
+    <View style={styles.split}>
+      <BrandPanel />
+      <View style={styles.splitRight}>{content}</View>
+    </View>
   );
 }
 
 export default function LoginScreen({ onLogin }) {
+  const { isWide } = useResponsive();
+
   // WELCOME, LOGIN, SIGNUP, VERIFY_SIGNUP, FORGOT, VERIFY_RESET, NEW_PASSWORD
   const [mode, setMode] = useState('WELCOME');
   const [name, setName] = useState('');
@@ -208,20 +234,41 @@ export default function LoginScreen({ onLogin }) {
   // ============================================================
 
   if (mode === 'WELCOME') {
+    const buttons = (
+      <View style={styles.buttonContainer}>
+        <TouchableOpacity style={styles.primaryBtn} activeOpacity={0.8} onPress={() => setMode('LOGIN')}>
+          <Text style={styles.primaryBtnText}>Login</Text>
+        </TouchableOpacity>
+        <TouchableOpacity style={styles.secondaryBtn} activeOpacity={0.8} onPress={() => setMode('SIGNUP')}>
+          <Text style={styles.secondaryBtnText}>Sign Up</Text>
+        </TouchableOpacity>
+      </View>
+    );
+
+    if (isWide) {
+      return (
+        <View style={styles.split}>
+          <BrandPanel />
+          <View style={[styles.splitRight, styles.centerAll]}>
+            <View style={styles.welcomeCardWide}>
+              <Text style={styles.formTitle}>Welcome</Text>
+              <Text style={styles.formSubtitle}>
+                Log in or create an account to plan your event with TLC.
+              </Text>
+              {buttons}
+            </View>
+          </View>
+        </View>
+      );
+    }
+
     return (
       <View style={styles.container}>
         <View style={styles.welcomeBox}>
           <Text style={styles.brandTitle}>TLC</Text>
           <Text style={styles.brandSubtitle}>Events and Party Needs Shop</Text>
           <Text style={styles.tagline}>Event Expert with a Big Heart</Text>
-          <View style={styles.buttonContainer}>
-            <TouchableOpacity style={styles.primaryBtn} activeOpacity={0.8} onPress={() => setMode('LOGIN')}>
-              <Text style={styles.primaryBtnText}>Login</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.secondaryBtn} activeOpacity={0.8} onPress={() => setMode('SIGNUP')}>
-              <Text style={styles.secondaryBtnText}>Sign Up</Text>
-            </TouchableOpacity>
-          </View>
+          {buttons}
         </View>
       </View>
     );
@@ -427,6 +474,29 @@ export default function LoginScreen({ onLogin }) {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.pearl },
+
+  // Desktop split layout
+  split: { flex: 1, flexDirection: 'row', backgroundColor: COLORS.pearl },
+  brandPanel: { flex: 1, backgroundColor: COLORS.rose, alignItems: 'center', justifyContent: 'center', padding: 48 },
+  panelTitle: { fontSize: 96, fontWeight: 'bold', color: COLORS.white, letterSpacing: 6 },
+  panelSubtitle: { fontSize: 20, fontWeight: '600', color: COLORS.white, marginTop: 4 },
+  panelTagline: { fontSize: 15, fontStyle: 'italic', color: 'rgba(255,255,255,0.85)', marginTop: 8 },
+  splitRight: { flex: 1 },
+  centerAll: { justifyContent: 'center', alignItems: 'center', padding: 32 },
+  innerWide: { width: '100%', maxWidth: 460, alignSelf: 'center' },
+  welcomeCardWide: {
+    width: '100%',
+    maxWidth: 460,
+    backgroundColor: COLORS.white,
+    borderRadius: 24,
+    padding: 32,
+    elevation: 5,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 8,
+  },
+
   welcomeBox: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 30 },
   brandTitle: { fontSize: 64, fontWeight: 'bold', color: COLORS.rose, letterSpacing: 3, marginBottom: 5 },
   brandSubtitle: { fontSize: 16, fontWeight: '600', color: COLORS.plum },

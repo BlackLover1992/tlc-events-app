@@ -1,7 +1,9 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { StyleSheet, View, Text, TextInput, TouchableOpacity, ScrollView } from 'react-native';
+import { StyleSheet, View, Text, TextInput, TouchableOpacity } from 'react-native';
 import { COLORS } from '../theme';
 import { showAlert } from '../notify';
+import Page from '../components/Page';
+import { useResponsive } from '../useResponsive';
 import { fetchPartyMembers, savePartyMember, deletePartyMember } from '../partyApi';
 
 const STATUS_COLORS = {
@@ -87,6 +89,8 @@ function Detail({ label, value }) {
 }
 
 export default function MyBookingDetailScreen({ booking: initial, bookings, onNavigate }) {
+  const { isDesktop } = useResponsive();
+
   // Always use the freshest copy of the booking (its status may have just changed)
   const booking = bookings.find((b) => b.dbId === initial.dbId) || initial;
   const canEdit = booking.status === 'Confirmed' || booking.status === 'In Preparation';
@@ -151,196 +155,205 @@ export default function MyBookingDetailScreen({ booking: initial, bookings, onNa
   };
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={{ padding: 20 }}>
+    <Page maxWidth={1100}>
       <TouchableOpacity onPress={() => onNavigate('MY_BOOKINGS')} style={styles.backBtn}>
         <Text style={styles.back}>‹ Back to My Bookings</Text>
       </TouchableOpacity>
 
-      {/* Booking summary */}
-      <View style={styles.card}>
-        <View style={styles.row}>
-          <Text style={styles.bookingId}>{booking.id}</Text>
-          <View style={[styles.badge, { backgroundColor: color }]}>
-            <Text style={styles.badgeText}>{booking.status}</Text>
+      <View style={isDesktop ? styles.twoCol : null}>
+        {/* LEFT: booking summary */}
+        <View style={isDesktop ? styles.leftCol : null}>
+          <View style={styles.card}>
+            <View style={styles.row}>
+              <Text style={styles.bookingId}>{booking.id}</Text>
+              <View style={[styles.badge, { backgroundColor: color }]}>
+                <Text style={styles.badgeText}>{booking.status}</Text>
+              </View>
+            </View>
+            <Text style={styles.pkgName}>{booking.packageName}</Text>
+            <Text style={styles.meta}>{booking.eventType}</Text>
+            <Text style={styles.meta}>📅 {prettyDate(booking.eventDate)}</Text>
+
+            <View style={styles.details}>
+              <Detail label="Motif" value={booking.motifName} />
+              <Detail label="Venue" value={booking.venue} />
+              <Detail
+                label="Guests"
+                value={booking.guestCount ? String(booking.guestCount) : 'To be confirmed'}
+              />
+              <Detail label="Assigned staff" value={booking.assignedStaff} />
+              <Detail label="Total" value={peso(booking.totalAmount)} />
+              <Detail label="Paid" value={peso(booking.downPaymentPaid)} />
+              <Detail label="Balance" value={peso(balance)} />
+            </View>
           </View>
         </View>
-        <Text style={styles.pkgName}>{booking.packageName}</Text>
-        <Text style={styles.meta}>{booking.eventType}</Text>
-        <Text style={styles.meta}>📅 {prettyDate(booking.eventDate)}</Text>
 
-        <View style={styles.details}>
-          <Detail label="Motif" value={booking.motifName} />
-          <Detail label="Venue" value={booking.venue} />
-          <Detail
-            label="Guests"
-            value={booking.guestCount ? String(booking.guestCount) : 'To be confirmed'}
-          />
-          <Detail label="Assigned staff" value={booking.assignedStaff} />
-          <Detail label="Total" value={peso(booking.totalAmount)} />
-          <Detail label="Paid" value={peso(booking.downPaymentPaid)} />
-          <Detail label="Balance" value={peso(balance)} />
+        {/* RIGHT: sizing & measurements */}
+        <View style={isDesktop ? styles.rightCol : null}>
+          <Text style={styles.sectionTitle}>Sizing & Measurements</Text>
+
+          {!canView && (
+            <View style={styles.notice}>
+              <Text style={styles.noticeText}>
+                {booking.status === 'Cancelled'
+                  ? 'This booking was cancelled, so sizing is not available.'
+                  : '🔒 Sizing & Measurements unlock once TLC confirms your booking.'}
+              </Text>
+            </View>
+          )}
+
+          {canView && (
+            <View>
+              <Text style={styles.helper}>
+                {canEdit
+                  ? 'Add each person who will wear attire for your event. Measurements are in inches.'
+                  : 'Your event is completed, so sizing is now view-only.'}
+              </Text>
+
+              {loading && <Text style={styles.helper}>Loading...</Text>}
+
+              {loadError && (
+                <View style={{ marginBottom: 12 }}>
+                  <Text style={styles.errorText}>Could not load sizing details.</Text>
+                  <TouchableOpacity onPress={load}>
+                    <Text style={styles.linkText}>Try again</Text>
+                  </TouchableOpacity>
+                </View>
+              )}
+
+              {!loading && !loadError && members.length === 0 && !form && (
+                <Text style={styles.helper}>No party members added yet.</Text>
+              )}
+
+              {members.map((m) => {
+                const filled = MEASURE_FIELDS.filter((f) => m[f.key] !== null && m[f.key] !== undefined);
+                const confirming = confirmDeleteId === m.id;
+                return (
+                  <View key={m.id} style={styles.memberCard}>
+                    <View style={styles.row}>
+                      <Text style={styles.memberName}>{m.name}</Text>
+                      {m.role ? <Text style={styles.roleTag}>{m.role}</Text> : null}
+                    </View>
+
+                    {filled.length === 0 ? (
+                      <Text style={styles.meta}>No measurements yet.</Text>
+                    ) : (
+                      filled.map((f) => <Detail key={f.key} label={f.label} value={`${m[f.key]} in`} />)
+                    )}
+
+                    {m.notes ? <Text style={styles.notes}>Notes: {m.notes}</Text> : null}
+
+                    {canEdit && (
+                      <View style={styles.actionRow}>
+                        <TouchableOpacity
+                          style={styles.smallBtn}
+                          onPress={() => {
+                            setConfirmDeleteId(null);
+                            setForm(toForm(m));
+                          }}
+                        >
+                          <Text style={styles.smallBtnText}>Edit</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          style={[styles.smallBtn, styles.removeBtn]}
+                          onPress={() => (confirming ? handleDelete(m) : setConfirmDeleteId(m.id))}
+                        >
+                          <Text style={styles.smallBtnText}>{confirming ? 'Tap again to remove' : 'Remove'}</Text>
+                        </TouchableOpacity>
+                      </View>
+                    )}
+                  </View>
+                );
+              })}
+
+              {form && (
+                <View style={styles.formCard}>
+                  <Text style={styles.formTitle}>{form.id ? 'Edit Party Member' : 'Add Party Member'}</Text>
+
+                  <Text style={styles.label}>Full name</Text>
+                  <TextInput
+                    style={styles.input}
+                    value={form.name}
+                    onChangeText={(v) => setField('name', v)}
+                    placeholder="e.g. Ana Reyes"
+                  />
+
+                  <Text style={styles.label}>Role</Text>
+                  <View style={styles.chipRow}>
+                    {ROLES.map((r) => (
+                      <TouchableOpacity
+                        key={r}
+                        style={[styles.chip, form.role === r && styles.chipActive]}
+                        onPress={() => setField('role', form.role === r ? '' : r)}
+                      >
+                        <Text style={[styles.chipText, form.role === r && styles.chipTextActive]}>{r}</Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+
+                  <Text style={styles.label}>Measurements (inches)</Text>
+                  <View style={styles.measureGrid}>
+                    {MEASURE_FIELDS.map((f) => (
+                      <View key={f.key} style={{ width: isDesktop ? '31.5%' : '48%' }}>
+                        <Text style={styles.measureLabel}>{f.label}</Text>
+                        <TextInput
+                          style={styles.input}
+                          keyboardType="decimal-pad"
+                          value={form[f.key]}
+                          onChangeText={(v) => setField(f.key, v.replace(/[^0-9.]/g, ''))}
+                          placeholder="0"
+                        />
+                      </View>
+                    ))}
+                  </View>
+
+                  <Text style={styles.label}>Notes (optional)</Text>
+                  <TextInput
+                    style={[styles.input, { height: 80, textAlignVertical: 'top' }]}
+                    multiline
+                    value={form.notes}
+                    onChangeText={(v) => setField('notes', v)}
+                    placeholder="Preferred fit, special requests, etc."
+                  />
+
+                  <View style={styles.actionRow}>
+                    <TouchableOpacity
+                      style={[styles.btn, saving && { opacity: 0.6 }]}
+                      onPress={handleSave}
+                      disabled={saving}
+                    >
+                      <Text style={styles.btnText}>{saving ? 'Saving...' : 'Save'}</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity style={styles.cancelBtn} onPress={() => setForm(null)}>
+                      <Text style={styles.cancelText}>Cancel</Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              )}
+
+              {canEdit && !form && (
+                <TouchableOpacity style={styles.addBtn} onPress={() => setForm({ ...emptyForm })}>
+                  <Text style={styles.addBtnText}>+ Add Party Member</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+          )}
         </View>
       </View>
 
-      {/* Sizing & Measurements */}
-      <Text style={styles.sectionTitle}>Sizing & Measurements</Text>
-
-      {!canView && (
-        <View style={styles.notice}>
-          <Text style={styles.noticeText}>
-            {booking.status === 'Cancelled'
-              ? 'This booking was cancelled, so sizing is not available.'
-              : '🔒 Sizing & Measurements unlock once TLC confirms your booking.'}
-          </Text>
-        </View>
-      )}
-
-      {canView && (
-        <View>
-          <Text style={styles.helper}>
-            {canEdit
-              ? 'Add each person who will wear attire for your event. Measurements are in inches.'
-              : 'Your event is completed, so sizing is now view-only.'}
-          </Text>
-
-          {loading && <Text style={styles.helper}>Loading...</Text>}
-
-          {loadError && (
-            <View style={{ marginBottom: 12 }}>
-              <Text style={styles.errorText}>Could not load sizing details.</Text>
-              <TouchableOpacity onPress={load}>
-                <Text style={styles.linkText}>Try again</Text>
-              </TouchableOpacity>
-            </View>
-          )}
-
-          {!loading && !loadError && members.length === 0 && !form && (
-            <Text style={styles.helper}>No party members added yet.</Text>
-          )}
-
-          {members.map((m) => {
-            const filled = MEASURE_FIELDS.filter((f) => m[f.key] !== null && m[f.key] !== undefined);
-            const confirming = confirmDeleteId === m.id;
-            return (
-              <View key={m.id} style={styles.memberCard}>
-                <View style={styles.row}>
-                  <Text style={styles.memberName}>{m.name}</Text>
-                  {m.role ? <Text style={styles.roleTag}>{m.role}</Text> : null}
-                </View>
-
-                {filled.length === 0 ? (
-                  <Text style={styles.meta}>No measurements yet.</Text>
-                ) : (
-                  filled.map((f) => <Detail key={f.key} label={f.label} value={`${m[f.key]} in`} />)
-                )}
-
-                {m.notes ? <Text style={styles.notes}>Notes: {m.notes}</Text> : null}
-
-                {canEdit && (
-                  <View style={styles.actionRow}>
-                    <TouchableOpacity
-                      style={styles.smallBtn}
-                      onPress={() => {
-                        setConfirmDeleteId(null);
-                        setForm(toForm(m));
-                      }}
-                    >
-                      <Text style={styles.smallBtnText}>Edit</Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      style={[styles.smallBtn, styles.removeBtn]}
-                      onPress={() => (confirming ? handleDelete(m) : setConfirmDeleteId(m.id))}
-                    >
-                      <Text style={styles.smallBtnText}>{confirming ? 'Tap again to remove' : 'Remove'}</Text>
-                    </TouchableOpacity>
-                  </View>
-                )}
-              </View>
-            );
-          })}
-
-          {form && (
-            <View style={styles.formCard}>
-              <Text style={styles.formTitle}>{form.id ? 'Edit Party Member' : 'Add Party Member'}</Text>
-
-              <Text style={styles.label}>Full name</Text>
-              <TextInput
-                style={styles.input}
-                value={form.name}
-                onChangeText={(v) => setField('name', v)}
-                placeholder="e.g. Ana Reyes"
-              />
-
-              <Text style={styles.label}>Role</Text>
-              <View style={styles.chipRow}>
-                {ROLES.map((r) => (
-                  <TouchableOpacity
-                    key={r}
-                    style={[styles.chip, form.role === r && styles.chipActive]}
-                    onPress={() => setField('role', form.role === r ? '' : r)}
-                  >
-                    <Text style={[styles.chipText, form.role === r && styles.chipTextActive]}>{r}</Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-
-              <Text style={styles.label}>Measurements (inches)</Text>
-              <View style={styles.measureGrid}>
-                {MEASURE_FIELDS.map((f) => (
-                  <View key={f.key} style={styles.measureCell}>
-                    <Text style={styles.measureLabel}>{f.label}</Text>
-                    <TextInput
-                      style={styles.input}
-                      keyboardType="decimal-pad"
-                      value={form[f.key]}
-                      onChangeText={(v) => setField(f.key, v.replace(/[^0-9.]/g, ''))}
-                      placeholder="0"
-                    />
-                  </View>
-                ))}
-              </View>
-
-              <Text style={styles.label}>Notes (optional)</Text>
-              <TextInput
-                style={[styles.input, { height: 80, textAlignVertical: 'top' }]}
-                multiline
-                value={form.notes}
-                onChangeText={(v) => setField('notes', v)}
-                placeholder="Preferred fit, special requests, etc."
-              />
-
-              <View style={styles.actionRow}>
-                <TouchableOpacity
-                  style={[styles.btn, saving && { opacity: 0.6 }]}
-                  onPress={handleSave}
-                  disabled={saving}
-                >
-                  <Text style={styles.btnText}>{saving ? 'Saving...' : 'Save'}</Text>
-                </TouchableOpacity>
-                <TouchableOpacity style={styles.cancelBtn} onPress={() => setForm(null)}>
-                  <Text style={styles.cancelText}>Cancel</Text>
-                </TouchableOpacity>
-              </View>
-            </View>
-          )}
-
-          {canEdit && !form && (
-            <TouchableOpacity style={styles.addBtn} onPress={() => setForm({ ...emptyForm })}>
-              <Text style={styles.addBtnText}>+ Add Party Member</Text>
-            </TouchableOpacity>
-          )}
-        </View>
-      )}
-
       <View style={{ height: 40 }} />
-    </ScrollView>
+    </Page>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: COLORS.pearl },
-  backBtn: { marginTop: 20, marginBottom: 10 },
+  backBtn: { marginTop: 4, marginBottom: 10 },
   back: { fontSize: 16, color: COLORS.rose, fontWeight: 'bold' },
+
+  twoCol: { flexDirection: 'row', gap: 24, alignItems: 'flex-start' },
+  leftCol: { width: '34%' },
+  rightCol: { flex: 1 },
 
   card: { backgroundColor: 'white', borderRadius: 16, padding: 18, marginBottom: 20, borderWidth: 1, borderColor: COLORS.soft },
   row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
@@ -380,7 +393,6 @@ const styles = StyleSheet.create({
   chipText: { fontSize: 12, fontWeight: '600', color: COLORS.plum },
   chipTextActive: { color: 'white' },
   measureGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' },
-  measureCell: { width: '48%' },
   measureLabel: { fontSize: 12, color: COLORS.gray, marginBottom: 4 },
   btn: { backgroundColor: COLORS.rose, borderRadius: 10, paddingVertical: 12, paddingHorizontal: 28 },
   btnText: { color: 'white', fontWeight: 'bold', fontSize: 15 },
