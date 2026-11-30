@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import { StyleSheet, View, Text, TextInput, TouchableOpacity, ScrollView, KeyboardAvoidingView, Platform } from 'react-native';
 import { COLORS } from '../theme';
 import { showAlert } from '../notify';
@@ -15,6 +15,7 @@ import {
 } from '../authApi';
 
 const MIN_PASSWORD = 8;
+const PLACEHOLDER_COLOR = '#A0A0A0';
 
 function BrandPanel() {
   return (
@@ -74,6 +75,11 @@ export default function LoginScreen({ onLogin }) {
   const [newPass, setNewPass] = useState('');
   const [confirmPass, setConfirmPass] = useState('');
   const [loading, setLoading] = useState(false);
+
+  // Used to move from one field to the next when Enter is pressed
+  const emailRef = useRef(null);
+  const passwordRef = useRef(null);
+  const confirmRef = useRef(null);
 
   const cleanEmail = email.trim().toLowerCase();
 
@@ -284,10 +290,13 @@ export default function LoginScreen({ onLogin }) {
         <TextInput
           style={[styles.input, styles.otpInput]}
           placeholder="••••••"
+          placeholderTextColor={PLACEHOLDER_COLOR}
           value={code}
           onChangeText={(v) => setCode(v.replace(/\D/g, ''))}
           keyboardType="number-pad"
           maxLength={10}
+          returnKeyType="go"
+          onSubmitEditing={handleVerifySignup}
         />
 
         <TouchableOpacity
@@ -316,14 +325,17 @@ export default function LoginScreen({ onLogin }) {
         <Text style={styles.formTitle}>Reset Password</Text>
         <Text style={styles.formSubtitle}>Enter your email and we'll send you a reset code.</Text>
 
-        <Text style={styles.inputLabel}>Registered Email Address</Text>
+        <Text style={styles.inputLabel}>Email Address</Text>
         <TextInput
           style={styles.input}
-          placeholder="you@example.com"
+          placeholder="Enter your email address"
+          placeholderTextColor={PLACEHOLDER_COLOR}
           value={email}
           onChangeText={setEmail}
           autoCapitalize="none"
           keyboardType="email-address"
+          returnKeyType="go"
+          onSubmitEditing={handleSendReset}
         />
 
         <TouchableOpacity
@@ -348,10 +360,13 @@ export default function LoginScreen({ onLogin }) {
         <TextInput
           style={[styles.input, styles.otpInput]}
           placeholder="••••••"
+          placeholderTextColor={PLACEHOLDER_COLOR}
           value={code}
           onChangeText={(v) => setCode(v.replace(/\D/g, ''))}
           keyboardType="number-pad"
           maxLength={10}
+          returnKeyType="go"
+          onSubmitEditing={handleVerifyReset}
         />
 
         <TouchableOpacity
@@ -382,19 +397,27 @@ export default function LoginScreen({ onLogin }) {
         <Text style={styles.inputLabel}>New Password</Text>
         <TextInput
           style={styles.input}
-          placeholder="••••••••"
+          placeholder="Enter your new password"
+          placeholderTextColor={PLACEHOLDER_COLOR}
           value={newPass}
           onChangeText={setNewPass}
           secureTextEntry
+          returnKeyType="next"
+          blurOnSubmit={false}
+          onSubmitEditing={() => confirmRef.current?.focus()}
         />
 
         <Text style={styles.inputLabel}>Confirm New Password</Text>
         <TextInput
+          ref={confirmRef}
           style={styles.input}
-          placeholder="••••••••"
+          placeholder="Confirm your new password"
+          placeholderTextColor={PLACEHOLDER_COLOR}
           value={confirmPass}
           onChangeText={setConfirmPass}
           secureTextEntry
+          returnKeyType="go"
+          onSubmitEditing={handleSavePassword}
         />
 
         <TouchableOpacity
@@ -417,27 +440,45 @@ export default function LoginScreen({ onLogin }) {
       {mode === 'SIGNUP' && (
         <View>
           <Text style={styles.inputLabel}>Full Name</Text>
-          <TextInput style={styles.input} placeholder="Juan Dela Cruz" value={name} onChangeText={setName} />
+          <TextInput
+            style={styles.input}
+            placeholder="Enter your full name"
+            placeholderTextColor={PLACEHOLDER_COLOR}
+            value={name}
+            onChangeText={setName}
+            returnKeyType="next"
+            blurOnSubmit={false}
+            onSubmitEditing={() => emailRef.current?.focus()}
+          />
         </View>
       )}
 
       <Text style={styles.inputLabel}>Email Address</Text>
       <TextInput
+        ref={emailRef}
         style={styles.input}
-        placeholder="you@example.com"
+        placeholder="Enter your email address"
+        placeholderTextColor={PLACEHOLDER_COLOR}
         value={email}
         onChangeText={setEmail}
         autoCapitalize="none"
         keyboardType="email-address"
+        returnKeyType="next"
+        blurOnSubmit={false}
+        onSubmitEditing={() => passwordRef.current?.focus()}
       />
 
       <Text style={styles.inputLabel}>Password</Text>
       <TextInput
+        ref={passwordRef}
         style={styles.input}
-        placeholder="••••••••"
+        placeholder="Enter your password"
+        placeholderTextColor={PLACEHOLDER_COLOR}
         value={password}
         onChangeText={setPassword}
         secureTextEntry
+        returnKeyType="go"
+        onSubmitEditing={handleAuth}
       />
 
       {mode === 'LOGIN' && (
