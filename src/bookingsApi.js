@@ -1,6 +1,7 @@
 import { supabase } from './supabase';
 
 const fromRow = (r) => ({
+  dbId: r.id,
   id: `BK-${1000 + r.id}`,
   clientName: r.client_name,
   eventType: r.event_type,
@@ -40,6 +41,23 @@ export async function createBooking(b) {
       status: b.status,
       assigned_staff: b.assignedStaff,
     })
+    .select()
+    .single();
+  if (error) return { error };
+  return { booking: fromRow(data) };
+}
+
+export async function updateBooking(dbId, fields) {
+  const row = {};
+  if (fields.status !== undefined) row.status = fields.status;
+  if (fields.assignedStaff !== undefined) row.assigned_staff = fields.assignedStaff;
+  if (fields.downPaymentPaid !== undefined) row.down_payment_paid = fields.downPaymentPaid;
+
+  // .select().single() makes a blocked update (0 rows changed) show up as an error
+  const { data, error } = await supabase
+    .from('bookings')
+    .update(row)
+    .eq('id', dbId)
     .select()
     .single();
   if (error) return { error };

@@ -1,10 +1,12 @@
 import React, { useState } from 'react';
 import { StyleSheet, View, Text, TouchableOpacity, ScrollView } from 'react-native';
 import { COLORS } from '../theme';
-import { SAMPLE_BOOKINGS, SAMPLE_CHECKLIST } from '../data';
+import { SAMPLE_CHECKLIST } from '../data';
+import { showAlert } from '../notify';
 
-export default function StaffDashboardScreen({ user, onNavigate }) {
+export default function StaffDashboardScreen({ user, bookings, onUpdateBooking, onRefresh, onNavigate }) {
   const [checklist, setChecklist] = useState(SAMPLE_CHECKLIST);
+  const [busy, setBusy] = useState(false);
 
   const toggleTask = (taskId) => {
     setChecklist((prev) =>
@@ -12,7 +14,23 @@ export default function StaffDashboardScreen({ user, onNavigate }) {
     );
   };
 
-  const assignedEvents = SAMPLE_BOOKINGS.filter((b) => b.assignedStaff === 'Elena Santos' || b.assignedStaff === user?.name);
+  const assignedEvents = bookings.filter(
+    (b) =>
+      b.status !== 'Cancelled' &&
+      (b.assignedStaff === 'Elena Santos' || b.assignedStaff === user?.name)
+  );
+
+  const handleComplete = async (event) => {
+    if (busy) return;
+    setBusy(true);
+    const { error } = await onUpdateBooking(event.dbId, { status: 'Completed' });
+    setBusy(false);
+    if (error) {
+      showAlert('Update failed', 'The change could not be saved. Please try again.');
+    } else {
+      showAlert('Event Completed', `${event.id} has been marked as completed.`);
+    }
+  };
 
   return (
     <ScrollView style={styles.container} showsVerticalScrollIndicator={false}>
@@ -22,14 +40,22 @@ export default function StaffDashboardScreen({ user, onNavigate }) {
           <Text style={styles.brandTitle}>TLC Staff Portal</Text>
           <Text style={styles.roleTag}>Coordinator: {user?.name || 'Elena Santos'}</Text>
         </View>
-        <TouchableOpacity style={styles.logoutBtn} onPress={() => onNavigate('LOGIN')}>
-          <Text style={styles.logoutText}>Logout</Text>
-        </TouchableOpacity>
+        <View style={styles.headerActions}>
+          <TouchableOpacity style={styles.logoutBtn} onPress={onRefresh}>
+            <Text style={styles.logoutText}>Refresh</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.logoutBtn} onPress={() => onNavigate('LOGIN')}>
+            <Text style={styles.logoutText}>Logout</Text>
+          </TouchableOpacity>
+        </View>
       </View>
 
       {/* Assigned Events Section */}
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>My Assigned Events</Text>
+        {assignedEvents.length === 0 && (
+          <Text style={styles.emptyText}>No events are assigned to you yet.</Text>
+        )}
         {assignedEvents.map((event) => (
           <View key={event.id} style={styles.eventCard}>
             <View style={styles.cardHeader}>
@@ -37,9 +63,20 @@ export default function StaffDashboardScreen({ user, onNavigate }) {
               <Text style={styles.statusBadge}>{event.status}</Text>
             </View>
             <Text style={styles.clientName}>{event.clientName}</Text>
+            <Text style={styles.detailText}><Text style={styles.bold}>Package:</Text> {event.packageName}</Text>
             <Text style={styles.detailText}><Text style={styles.bold}>Date:</Text> {event.eventDate}</Text>
             <Text style={styles.detailText}><Text style={styles.bold}>Venue:</Text> {event.venue}</Text>
             <Text style={styles.detailText}><Text style={styles.bold}>Motif:</Text> {event.motifName}</Text>
+
+            {event.status === 'In Preparation' && (
+              <TouchableOpacity
+                style={[styles.completeBtn, busy && styles.disabled]}
+                disabled={busy}
+                onPress={() => handleComplete(event)}
+              >
+                <Text style={styles.completeBtnText}>Mark as Completed</Text>
+              </TouchableOpacity>
+            )}
           </View>
         ))}
       </View>
@@ -76,6 +113,7 @@ export default function StaffDashboardScreen({ user, onNavigate }) {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.pearl, padding: 16 },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20, marginTop: 10 },
+  headerActions: { flexDirection: 'row', alignItems: 'center' },
   brandTitle: { fontSize: 24, fontWeight: 'bold', color: COLORS.rose },
   roleTag: { fontSize: 13, color: COLORS.plum, fontWeight: '600' },
   logoutBtn: { padding: 8 },
@@ -84,14 +122,18 @@ const styles = StyleSheet.create({
   section: { marginBottom: 24, gap: 10 },
   sectionTitle: { fontSize: 18, fontWeight: 'bold', color: COLORS.plum },
   subtitle: { fontSize: 12, color: COLORS.gray, marginTop: -6, marginBottom: 6 },
+  emptyText: { fontSize: 14, color: COLORS.gray, fontStyle: 'italic' },
 
   eventCard: { backgroundColor: COLORS.white, borderRadius: 16, padding: 16, elevation: 2 },
   cardHeader: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 6 },
   eventType: { fontSize: 12, fontWeight: 'bold', color: COLORS.blush, textTransform: 'uppercase' },
-  statusBadge: { backgroundColor: COLORS.soft, color: COLORS.rose, fontSize: 11, fontWeight: 'bold', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 6 },
+  statusBadge: { backgroundColor: COLORS.soft, color: COLORS.rose, fontSize: 11, fontWeight: 'bold', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 6, overflow: 'hidden' },
   clientName: { fontSize: 18, fontWeight: 'bold', color: COLORS.plum, marginBottom: 6 },
   detailText: { fontSize: 13, color: COLORS.plum, marginTop: 2 },
   bold: { fontWeight: 'bold' },
+  completeBtn: { backgroundColor: COLORS.rose, borderRadius: 10, paddingVertical: 10, alignItems: 'center', marginTop: 12 },
+  completeBtnText: { color: COLORS.white, fontWeight: 'bold', fontSize: 13 },
+  disabled: { opacity: 0.5 },
 
   checkItem: { flexDirection: 'row', alignItems: 'center', backgroundColor: COLORS.white, borderRadius: 14, padding: 14, elevation: 1 },
   checkItemCompleted: { backgroundColor: COLORS.soft },

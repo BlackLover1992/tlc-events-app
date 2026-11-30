@@ -1,7 +1,13 @@
 import React, { useState } from 'react';
-import { StyleSheet, View, Text, TextInput, TouchableOpacity, ScrollView, KeyboardAvoidingView, Platform, Alert } from 'react-native';
+import { StyleSheet, View, Text, TextInput, TouchableOpacity, ScrollView, KeyboardAvoidingView, Platform } from 'react-native';
 import { COLORS } from '../theme';
 import { SAMPLE_USER } from '../data';
+import { showAlert } from '../notify';
+
+// Works on both phone and web (the built-in Alert does nothing on web)
+const Alert = {
+  alert: (title, message, buttons) => showAlert(title, message, buttons?.[0]?.onPress),
+};
 
 export default function LoginScreen({ onLogin }) {
   // Navigation Modes

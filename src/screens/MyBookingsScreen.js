@@ -7,6 +7,7 @@ const STATUS_COLORS = {
   'Confirmed': '#3A8F5C',
   'In Preparation': '#3B78B5',
   'Completed': '#7A7A7A',
+  'Cancelled': '#B04A4A',
 };
 
 const peso = (n) => `₱${Number(n).toLocaleString()}`;
@@ -117,19 +118,20 @@ const styles = StyleSheet.create({
   details: { marginTop: 14, paddingTop: 12, borderTopWidth: 1, borderTopColor: COLORS.soft },
   detailRow: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 6 },
   detailLabel: { fontSize: 14, color: COLORS.gray },
-  detailValue: {
-    fontSize: 14,
-    color: COLORS.plum,
-    fontWeight: '600',
-    flexShrink: 1,
-    textAlign: 'right',
-    marginLeft: 12,
+  detailValue: { fontSize: 14, fontWeight: 'bold', color: COLORS.plum },
+  hint: { fontSize: 12, color: COLORS.gray, marginTop: 8, textAlign: 'center' },
+  empty: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'white',
+    borderRadius: 16,
+    padding: 30,
+    borderWidth: 1,
+    borderColor: COLORS.soft,
   },
-  hint: { fontSize: 12, color: COLORS.rose, marginTop: 12 },
-  empty: { alignItems: 'center', paddingVertical: 50 },
-  emptyIcon: { fontSize: 48, marginBottom: 12 },
-  emptyTitle: { fontSize: 18, fontWeight: 'bold', color: COLORS.plum },
-  emptySub: { fontSize: 14, color: COLORS.gray, textAlign: 'center', marginTop: 6, marginBottom: 20 },
-  btn: { backgroundColor: COLORS.rose, paddingVertical: 14, paddingHorizontal: 28, borderRadius: 10 },
-  btnText: { color: 'white', fontWeight: 'bold', fontSize: 16 },
+  emptyIcon: { fontSize: 40, marginBottom: 12 },
+  emptyTitle: { fontSize: 20, fontWeight: 'bold', color: COLORS.plum, marginBottom: 6 },
+  emptySub: { fontSize: 14, color: COLORS.gray, textAlign: 'center', marginBottom: 18 },
+  btn: { backgroundColor: COLORS.rose, borderRadius: 10, paddingVertical: 12, paddingHorizontal: 20 },
+  btnText: { color: 'white', fontSize: 14, fontWeight: 'bold' },
 });

@@ -12,7 +12,11 @@ import ContractScreen from './src/screens/ContractScreen';
 import MyBookingsScreen from './src/screens/MyBookingsScreen';
 import AdminDashboardScreen from './src/screens/AdminDashboardScreen';
 import StaffDashboardScreen from './src/screens/StaffDashboardScreen';
-import { fetchBookings, createBooking } from './src/bookingsApi';
+import {
+  fetchBookings,
+  createBooking,
+  updateBooking as updateBookingRow,
+} from './src/bookingsApi';
 import { COLORS } from './src/theme';
 
 export default function App() {
@@ -30,10 +34,12 @@ export default function App() {
     setBookings(list);
   };
 
-  // Load bookings after login, and refresh whenever My Bookings is opened
+  // Refresh whenever a screen that shows bookings is opened
   useEffect(() => {
-    if (user) loadBookings();
-  }, [user, route === 'MY_BOOKINGS']);
+    if (user && ['MY_BOOKINGS', 'ADMIN_DASHBOARD', 'STAFF_DASHBOARD'].includes(route)) {
+      loadBookings();
+    }
+  }, [user, route]);
 
   const navigate = (screenName, data = null) => {
     setRoute(screenName);
@@ -44,6 +50,13 @@ export default function App() {
     const { booking, error } = await createBooking(b);
     if (error) return { error };
     setBookings((prev) => [...prev, booking]);
+    return { booking };
+  };
+
+  const updateBooking = async (dbId, fields) => {
+    const { booking, error } = await updateBookingRow(dbId, fields);
+    if (error) return { error };
+    setBookings((prev) => prev.map((b) => (b.dbId === dbId ? booking : b)));
     return { booking };
   };
 
@@ -126,12 +139,24 @@ export default function App() {
 
       {/* ADMIN ROUTE */}
       {route === 'ADMIN_DASHBOARD' && user && (
-        <AdminDashboardScreen user={user} onNavigate={navigate} />
+        <AdminDashboardScreen
+          user={user}
+          bookings={bookings}
+          onUpdateBooking={updateBooking}
+          onRefresh={loadBookings}
+          onNavigate={navigate}
+        />
       )}
 
       {/* STAFF ROUTE */}
       {route === 'STAFF_DASHBOARD' && user && (
-        <StaffDashboardScreen user={user} onNavigate={navigate} />
+        <StaffDashboardScreen
+          user={user}
+          bookings={bookings}
+          onUpdateBooking={updateBooking}
+          onRefresh={loadBookings}
+          onNavigate={navigate}
+        />
       )}
     </View>
   );
