@@ -31,13 +31,7 @@ export default function DashboardScreen({ user, onNavigate }) {
         <TouchableOpacity style={styles.card} onPress={() => onNavigate('MY_BOOKINGS')}>
           <Text style={styles.cardIcon}>📅</Text>
           <Text style={styles.cardTitle}>My Bookings</Text>
-          <Text style={styles.cardSub}>View your events</Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity style={styles.card} onPress={() => onNavigate('MY_BOOKINGS')}>
-          <Text style={styles.cardIcon}>👗</Text>
-          <Text style={styles.cardTitle}>Sizing & Measurements</Text>
-          <Text style={styles.cardSub}>Open a confirmed booking to add party sizing</Text>
+          <Text style={styles.cardSub}>View your events and sizing</Text>
         </TouchableOpacity>
 
         <TouchableOpacity
