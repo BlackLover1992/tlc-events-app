@@ -2,26 +2,80 @@ import React, { useState } from 'react';
 import { StyleSheet, View, Text, TextInput, TouchableOpacity, ScrollView, KeyboardAvoidingView, Platform } from 'react-native';
 import { COLORS } from '../theme';
 import { showAlert } from '../notify';
-import { signIn, signUp } from '../authApi';
+import {
+  signIn,
+  signUp,
+  verifySignupCode,
+  resendSignupCode,
+  requestPasswordReset,
+  verifyResetCode,
+  setNewPassword as saveNewPassword,
+  signOut,
+} from '../authApi';
+
+const MIN_PASSWORD = 8;
+
+// Shared page shell (kept outside LoginScreen so inputs don't lose focus while typing)
+function FormScreen({ onBack, backLabel = '‹ Back', children }) {
+  return (
+    <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.container}>
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+      >
+        <TouchableOpacity
+          onPress={onBack}
+          style={styles.backButton}
+          activeOpacity={0.6}
+          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+        >
+          <Text style={styles.backText}>{backLabel}</Text>
+        </TouchableOpacity>
+        <View style={styles.formCard}>{children}</View>
+      </ScrollView>
+    </KeyboardAvoidingView>
+  );
+}
 
 export default function LoginScreen({ onLogin }) {
-  const [mode, setMode] = useState('WELCOME'); // WELCOME, LOGIN, SIGNUP
+  // WELCOME, LOGIN, SIGNUP, VERIFY_SIGNUP, FORGOT, VERIFY_RESET, NEW_PASSWORD
+  const [mode, setMode] = useState('WELCOME');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [code, setCode] = useState('');
+  const [newPass, setNewPass] = useState('');
+  const [confirmPass, setConfirmPass] = useState('');
   const [loading, setLoading] = useState(false);
 
+  const cleanEmail = email.trim().toLowerCase();
+
+  const goBack = () => {
+    setCode('');
+    if (mode === 'LOGIN' || mode === 'SIGNUP') setMode('WELCOME');
+    else if (mode === 'VERIFY_SIGNUP') setMode('LOGIN');
+    else if (mode === 'FORGOT') setMode('LOGIN');
+    else if (mode === 'VERIFY_RESET') setMode('FORGOT');
+    else if (mode === 'NEW_PASSWORD') {
+      signOut();
+      setNewPass('');
+      setConfirmPass('');
+      setMode('LOGIN');
+    } else setMode('WELCOME');
+  };
+
+  // ---------- Log in / Sign up ----------
   const handleAuth = async () => {
     if (loading) return;
-    const cleanEmail = email.trim().toLowerCase();
     const cleanName = name.trim();
 
     if (!cleanEmail || !password || (mode === 'SIGNUP' && !cleanName)) {
       showAlert('Missing Fields', 'Please fill in all required information.');
       return;
     }
-    if (mode === 'SIGNUP' && password.length < 6) {
-      showAlert('Password too short', 'Please use at least 6 characters.');
+    if (mode === 'SIGNUP' && password.length < MIN_PASSWORD) {
+      showAlert('Password too short', `Please use at least ${MIN_PASSWORD} characters.`);
       return;
     }
 
@@ -32,6 +86,15 @@ export default function LoginScreen({ onLogin }) {
         : await signIn(cleanEmail, password);
     setLoading(false);
 
+    if (result.unconfirmed) {
+      // Account exists but the email was never verified: send a fresh code
+      await resendSignupCode(cleanEmail);
+      setCode('');
+      setMode('VERIFY_SIGNUP');
+      showAlert('Verify your email', `Your email isn't verified yet. We sent a new code to ${cleanEmail}.`);
+      return;
+    }
+
     if (result.error) {
       showAlert(
         mode === 'SIGNUP' ? 'Sign up failed' : 'Login failed',
@@ -41,11 +104,9 @@ export default function LoginScreen({ onLogin }) {
     }
 
     if (result.needsConfirmation) {
-      showAlert(
-        'Check your email',
-        'We sent you a confirmation link. Open it, then come back and log in.',
-        () => setMode('LOGIN')
-      );
+      setCode('');
+      setMode('VERIFY_SIGNUP');
+      showAlert('Check your email', `We sent a verification code to ${cleanEmail}.`);
       return;
     }
 
@@ -53,9 +114,99 @@ export default function LoginScreen({ onLogin }) {
     onLogin(result.user);
   };
 
-  const goBack = () => setMode('WELCOME');
+  // ---------- Verify sign-up code ----------
+  const handleVerifySignup = async () => {
+    if (loading) return;
+    if (!code.trim()) {
+      showAlert('Enter the code', 'Type the code from your email.');
+      return;
+    }
+    setLoading(true);
+    const result = await verifySignupCode(cleanEmail, code.trim());
+    setLoading(false);
 
-  // WELCOME SCREEN
+    if (result.error) {
+      showAlert('Invalid code', 'That code is wrong or has expired. Check it or request a new one.');
+      return;
+    }
+    setPassword('');
+    setCode('');
+    onLogin(result.user);
+  };
+
+  const handleResendSignup = async () => {
+    const { error } = await resendSignupCode(cleanEmail);
+    if (error) showAlert('Could not resend', error.message || 'Please wait a minute and try again.');
+    else showAlert('New code sent', `We sent a new code to ${cleanEmail}.`);
+  };
+
+  // ---------- Forgot password ----------
+  const handleSendReset = async () => {
+    if (loading) return;
+    if (!cleanEmail) {
+      showAlert('Required', 'Enter your registered email address.');
+      return;
+    }
+    setLoading(true);
+    const { error } = await requestPasswordReset(cleanEmail);
+    setLoading(false);
+
+    if (error) {
+      showAlert('Could not send code', error.message || 'Please wait a minute and try again.');
+      return;
+    }
+    setCode('');
+    setMode('VERIFY_RESET');
+    showAlert('Check your email', `If an account exists for ${cleanEmail}, we sent a reset code to it.`);
+  };
+
+  const handleVerifyReset = async () => {
+    if (loading) return;
+    if (!code.trim()) {
+      showAlert('Enter the code', 'Type the code from your email.');
+      return;
+    }
+    setLoading(true);
+    const { error } = await verifyResetCode(cleanEmail, code.trim());
+    setLoading(false);
+
+    if (error) {
+      showAlert('Invalid code', 'That code is wrong or has expired. Check it or request a new one.');
+      return;
+    }
+    setCode('');
+    setMode('NEW_PASSWORD');
+  };
+
+  const handleSavePassword = async () => {
+    if (loading) return;
+    if (newPass.length < MIN_PASSWORD) {
+      showAlert('Password too short', `Please use at least ${MIN_PASSWORD} characters.`);
+      return;
+    }
+    if (newPass !== confirmPass) {
+      showAlert('Mismatch', 'Passwords do not match.');
+      return;
+    }
+    setLoading(true);
+    const { error } = await saveNewPassword(newPass);
+    setLoading(false);
+
+    if (error) {
+      showAlert('Could not update password', error.message || 'Please try again.');
+      return;
+    }
+    await signOut();
+    setNewPass('');
+    setConfirmPass('');
+    setPassword('');
+    showAlert('Password updated', 'You can now log in with your new password.', () => setMode('LOGIN'));
+  };
+
+  // ============================================================
+  // VIEWS
+  // ============================================================
+
   if (mode === 'WELCOME') {
     return (
       <View style={styles.container}>
@@ -76,73 +227,201 @@ export default function LoginScreen({ onLogin }) {
     );
   }
 
-  // LOGIN / SIGNUP FORM
-  return (
-    <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.container}>
-      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+  if (mode === 'VERIFY_SIGNUP') {
+    return (
+      <FormScreen onBack={goBack} backLabel="‹ Back to Login">
+        <Text style={styles.formTitle}>Verify Your Email</Text>
+        <Text style={styles.formSubtitle}>Enter the code we sent to {cleanEmail}.</Text>
+
+        <Text style={styles.inputLabel}>Verification Code</Text>
+        <TextInput
+          style={[styles.input, styles.otpInput]}
+          placeholder="••••••"
+          value={code}
+          onChangeText={(v) => setCode(v.replace(/\D/g, ''))}
+          keyboardType="number-pad"
+          maxLength={10}
+        />
+
         <TouchableOpacity
-          onPress={goBack}
-          style={styles.backButton}
-          activeOpacity={0.6}
-          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+          style={[styles.primaryBtn, loading && { opacity: 0.6 }]}
+          activeOpacity={0.8}
+          onPress={handleVerifySignup}
+          disabled={loading}
         >
-          <Text style={styles.backText}>‹ Back</Text>
+          <Text style={styles.primaryBtnText}>{loading ? 'Please wait...' : 'Verify & Continue'}</Text>
         </TouchableOpacity>
 
-        <View style={styles.formCard}>
-          <Text style={styles.formTitle}>{mode === 'SIGNUP' ? 'Create Account' : 'Welcome Back'}</Text>
+        <TouchableOpacity style={styles.switchContainer} activeOpacity={0.6} onPress={handleResendSignup}>
+          <Text style={styles.linkText}>Resend code</Text>
+        </TouchableOpacity>
+        <Text style={styles.hintText}>
+          No email? Check your spam folder. If you already have an account, go back and log in, or use
+          “Forgot password?”.
+        </Text>
+      </FormScreen>
+    );
+  }
 
-          {mode === 'SIGNUP' && (
-            <View>
-              <Text style={styles.inputLabel}>Full Name</Text>
-              <TextInput style={styles.input} placeholder="Juan Dela Cruz" value={name} onChangeText={setName} />
-            </View>
-          )}
+  if (mode === 'FORGOT') {
+    return (
+      <FormScreen onBack={goBack} backLabel="‹ Back to Login">
+        <Text style={styles.formTitle}>Reset Password</Text>
+        <Text style={styles.formSubtitle}>Enter your email and we'll send you a reset code.</Text>
 
-          <Text style={styles.inputLabel}>Email Address</Text>
-          <TextInput
-            style={styles.input}
-            placeholder="you@example.com"
-            value={email}
-            onChangeText={setEmail}
-            autoCapitalize="none"
-            keyboardType="email-address"
-          />
+        <Text style={styles.inputLabel}>Registered Email Address</Text>
+        <TextInput
+          style={styles.input}
+          placeholder="you@example.com"
+          value={email}
+          onChangeText={setEmail}
+          autoCapitalize="none"
+          keyboardType="email-address"
+        />
 
-          <Text style={styles.inputLabel}>Password</Text>
-          <TextInput
-            style={styles.input}
-            placeholder="••••••••"
-            value={password}
-            onChangeText={setPassword}
-            secureTextEntry
-          />
+        <TouchableOpacity
+          style={[styles.primaryBtn, loading && { opacity: 0.6 }]}
+          activeOpacity={0.8}
+          onPress={handleSendReset}
+          disabled={loading}
+        >
+          <Text style={styles.primaryBtnText}>{loading ? 'Please wait...' : 'Send Code'}</Text>
+        </TouchableOpacity>
+      </FormScreen>
+    );
+  }
 
-          <TouchableOpacity
-            style={[styles.primaryBtn, loading && { opacity: 0.6 }]}
-            activeOpacity={0.8}
-            onPress={handleAuth}
-            disabled={loading}
-          >
-            <Text style={styles.primaryBtnText}>
-              {loading ? 'Please wait...' : mode === 'SIGNUP' ? 'Sign Up' : 'Log In'}
-            </Text>
-          </TouchableOpacity>
+  if (mode === 'VERIFY_RESET') {
+    return (
+      <FormScreen onBack={goBack}>
+        <Text style={styles.formTitle}>Enter Reset Code</Text>
+        <Text style={styles.formSubtitle}>Enter the code we sent to {cleanEmail}.</Text>
 
-          <TouchableOpacity
-            style={styles.switchContainer}
-            activeOpacity={0.6}
-            hitSlop={{ top: 10, bottom: 10, left: 20, right: 20 }}
-            onPress={() => setMode(mode === 'LOGIN' ? 'SIGNUP' : 'LOGIN')}
-          >
-            <Text style={styles.switchModeText}>
-              {mode === 'LOGIN' ? "Don't have an account? " : 'Already have an account? '}
-              <Text style={styles.linkText}>{mode === 'LOGIN' ? 'Sign Up' : 'Log In'}</Text>
-            </Text>
-          </TouchableOpacity>
+        <Text style={styles.inputLabel}>Reset Code</Text>
+        <TextInput
+          style={[styles.input, styles.otpInput]}
+          placeholder="••••••"
+          value={code}
+          onChangeText={(v) => setCode(v.replace(/\D/g, ''))}
+          keyboardType="number-pad"
+          maxLength={10}
+        />
+
+        <TouchableOpacity
+          style={[styles.primaryBtn, loading && { opacity: 0.6 }]}
+          activeOpacity={0.8}
+          onPress={handleVerifyReset}
+          disabled={loading}
+        >
+          <Text style={styles.primaryBtnText}>{loading ? 'Please wait...' : 'Verify Code'}</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity style={styles.switchContainer} activeOpacity={0.6} onPress={handleSendReset}>
+          <Text style={styles.linkText}>Resend code</Text>
+        </TouchableOpacity>
+        <Text style={styles.hintText}>No email? Check your spam folder.</Text>
+      </FormScreen>
+    );
+  }
+
+  if (mode === 'NEW_PASSWORD') {
+    return (
+      <FormScreen onBack={goBack} backLabel="‹ Cancel">
+        <Text style={styles.formTitle}>Set New Password</Text>
+        <Text style={styles.formSubtitle}>
+          Your identity is verified. Choose a new password of at least {MIN_PASSWORD} characters.
+        </Text>
+
+        <Text style={styles.inputLabel}>New Password</Text>
+        <TextInput
+          style={styles.input}
+          placeholder="••••••••"
+          value={newPass}
+          onChangeText={setNewPass}
+          secureTextEntry
+        />
+
+        <Text style={styles.inputLabel}>Confirm New Password</Text>
+        <TextInput
+          style={styles.input}
+          placeholder="••••••••"
+          value={confirmPass}
+          onChangeText={setConfirmPass}
+          secureTextEntry
+        />
+
+        <TouchableOpacity
+          style={[styles.primaryBtn, loading && { opacity: 0.6 }]}
+          activeOpacity={0.8}
+          onPress={handleSavePassword}
+          disabled={loading}
+        >
+          <Text style={styles.primaryBtnText}>{loading ? 'Please wait...' : 'Save New Password'}</Text>
+        </TouchableOpacity>
+      </FormScreen>
+    );
+  }
+
+  // LOGIN / SIGNUP FORM
+  return (
+    <FormScreen onBack={goBack}>
+      <Text style={styles.formTitle}>{mode === 'SIGNUP' ? 'Create Account' : 'Welcome Back'}</Text>
+
+      {mode === 'SIGNUP' && (
+        <View>
+          <Text style={styles.inputLabel}>Full Name</Text>
+          <TextInput style={styles.input} placeholder="Juan Dela Cruz" value={name} onChangeText={setName} />
         </View>
-      </ScrollView>
-    </KeyboardAvoidingView>
+      )}
+
+      <Text style={styles.inputLabel}>Email Address</Text>
+      <TextInput
+        style={styles.input}
+        placeholder="you@example.com"
+        value={email}
+        onChangeText={setEmail}
+        autoCapitalize="none"
+        keyboardType="email-address"
+      />
+
+      <Text style={styles.inputLabel}>Password</Text>
+      <TextInput
+        style={styles.input}
+        placeholder="••••••••"
+        value={password}
+        onChangeText={setPassword}
+        secureTextEntry
+      />
+
+      {mode === 'LOGIN' && (
+        <TouchableOpacity style={styles.forgotBtn} activeOpacity={0.6} onPress={() => setMode('FORGOT')}>
+          <Text style={styles.forgotText}>Forgot password?</Text>
+        </TouchableOpacity>
+      )}
+
+      <TouchableOpacity
+        style={[styles.primaryBtn, loading && { opacity: 0.6 }]}
+        activeOpacity={0.8}
+        onPress={handleAuth}
+        disabled={loading}
+      >
+        <Text style={styles.primaryBtnText}>
+          {loading ? 'Please wait...' : mode === 'SIGNUP' ? 'Sign Up' : 'Log In'}
+        </Text>
+      </TouchableOpacity>
+
+      <TouchableOpacity
+        style={styles.switchContainer}
+        activeOpacity={0.6}
+        hitSlop={{ top: 10, bottom: 10, left: 20, right: 20 }}
+        onPress={() => setMode(mode === 'LOGIN' ? 'SIGNUP' : 'LOGIN')}
+      >
+        <Text style={styles.switchModeText}>
+          {mode === 'LOGIN' ? "Don't have an account? " : 'Already have an account? '}
+          <Text style={styles.linkText}>{mode === 'LOGIN' ? 'Sign Up' : 'Log In'}</Text>
+        </Text>
+      </TouchableOpacity>
+    </FormScreen>
   );
 }
 
@@ -161,10 +440,15 @@ const styles = StyleSheet.create({
   backButton: { marginBottom: 20, alignSelf: 'flex-start', paddingRight: 20 },
   backText: { fontSize: 16, fontWeight: 'bold', color: COLORS.rose },
   formCard: { backgroundColor: COLORS.white, borderRadius: 24, padding: 24, elevation: 5, shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.1, shadowRadius: 8 },
-  formTitle: { fontSize: 26, fontWeight: 'bold', color: COLORS.plum, marginBottom: 16 },
+  formTitle: { fontSize: 26, fontWeight: 'bold', color: COLORS.plum, marginBottom: 8 },
+  formSubtitle: { fontSize: 13, color: COLORS.gray, marginBottom: 20, lineHeight: 18 },
   inputLabel: { fontSize: 13, fontWeight: '600', color: COLORS.plum, marginBottom: 6 },
   input: { backgroundColor: COLORS.soft, borderRadius: 12, padding: 14, fontSize: 15, color: COLORS.plum, marginBottom: 14 },
+  otpInput: { fontSize: 24, textAlign: 'center', letterSpacing: 8, fontWeight: 'bold' },
+  forgotBtn: { alignSelf: 'flex-end', marginBottom: 16, marginTop: -4 },
+  forgotText: { fontSize: 13, color: COLORS.rose, fontWeight: '600' },
   switchContainer: { marginTop: 16, paddingVertical: 10, alignItems: 'center' },
   switchModeText: { color: COLORS.gray, fontSize: 14, textAlign: 'center' },
-  linkText: { color: COLORS.rose, fontWeight: 'bold' },
+  linkText: { color: COLORS.rose, fontWeight: 'bold', fontSize: 14 },
+  hintText: { fontSize: 12, color: COLORS.gray, fontStyle: 'italic', textAlign: 'center', marginTop: 4, lineHeight: 17 },
 });
