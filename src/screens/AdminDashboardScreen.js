@@ -4,17 +4,23 @@ import { COLORS } from '../theme';
 import { MOTIFS } from '../data';
 import { showAlert } from '../notify';
 import Page from '../components/Page';
+import SizingPanel from '../components/SizingPanel';
 import { useResponsive, colWidth } from '../useResponsive';
 
 // Coordinators an admin can assign. Edit this list to add staff names.
 // (Staff only see events assigned to "Elena Santos" or to the name they logged in with.)
 const STAFF_LIST = ['Elena Santos', 'TLC Coordinator'];
 
+const canOpenSizing = (b) =>
+  b.status === 'Confirmed' || b.status === 'In Preparation' || b.status === 'Completed';
+
 export default function AdminDashboardScreen({ user, bookings, onUpdateBooking, onRefresh, onNavigate }) {
   const { isWide, isDesktop } = useResponsive();
   const [activeTab, setActiveTab] = useState('OVERVIEW'); // 'OVERVIEW' | 'BOOKINGS' | 'MOTIFS'
   const [busy, setBusy] = useState(false);
   const [payInputs, setPayInputs] = useState({});
+  const [addOnInputs, setAddOnInputs] = useState({});
+  const [openSizingId, setOpenSizingId] = useState(null);
 
   const newestFirst = [...bookings].reverse();
   const pending = newestFirst.filter((b) => b.status === 'New Inquiry');
@@ -53,13 +59,34 @@ export default function AdminDashboardScreen({ user, bookings, onUpdateBooking, 
       showAlert('Enter an amount', 'Type the payment amount in pesos first.');
       return;
     }
-    const newPaid = Math.min(b.downPaymentPaid + amount, b.totalAmount);
+    const due = b.totalAmount + (b.addOns || 0);
+    const newPaid = Math.min(b.downPaymentPaid + amount, due);
     setPayInputs((p) => ({ ...p, [b.id]: '' }));
     run(
       b,
       { downPaymentPaid: newPaid },
       'Payment Recorded',
       `${b.id} now has ₱${newPaid.toLocaleString()} collected.`
+    );
+  };
+
+  const handleSetAddOns = (b) => {
+    const raw = addOnInputs[b.id];
+    if (raw === undefined || raw === '') {
+      showAlert('Enter an amount', 'Type the total add-on amount in pesos (use 0 to clear it).');
+      return;
+    }
+    const amount = Number(raw);
+    if (Number.isNaN(amount) || amount < 0) {
+      showAlert('Invalid amount', 'Please enter a valid amount.');
+      return;
+    }
+    setAddOnInputs((p) => ({ ...p, [b.id]: '' }));
+    run(
+      b,
+      { addOns: amount },
+      'Add-ons Updated',
+      `${b.id} add-on charges are now ₱${amount.toLocaleString()}.`
     );
   };
 
@@ -183,8 +210,14 @@ export default function AdminDashboardScreen({ user, bookings, onUpdateBooking, 
           <View style={styles.cardGrid}>
             {newestFirst.map((b) => {
               const closed = b.status === 'Cancelled' || b.status === 'Completed';
+              const addOns = b.addOns || 0;
+              const balance = b.totalAmount + addOns - b.downPaymentPaid;
+              const sizingOpen = openSizingId === b.id;
               return (
-                <View key={b.id} style={[styles.bookingCard, { width: colWidth(cardCols) }]}>
+                <View
+                  key={b.id}
+                  style={[styles.bookingCard, { width: sizingOpen ? '100%' : colWidth(cardCols) }]}
+                >
                   <View style={styles.cardHeader}>
                     <Text style={styles.bookingId}>{b.id}</Text>
                     <Text style={[styles.statusBadge, b.status === 'Confirmed' && styles.statusConfirmed]}>
@@ -198,8 +231,11 @@ export default function AdminDashboardScreen({ user, bookings, onUpdateBooking, 
                   <Text style={styles.cardDetail}><Text style={styles.boldText}>Venue:</Text> {b.venue}</Text>
                   <Text style={styles.cardDetail}><Text style={styles.boldText}>Date:</Text> {b.eventDate}</Text>
                   <Text style={styles.cardDetail}><Text style={styles.boldText}>Quotation:</Text> ₱{b.totalAmount.toLocaleString()}</Text>
+                  {addOns > 0 ? (
+                    <Text style={styles.cardDetail}><Text style={styles.boldText}>Add-ons:</Text> ₱{addOns.toLocaleString()}</Text>
+                  ) : null}
                   <Text style={styles.cardDetail}><Text style={styles.boldText}>DP Collected:</Text> ₱{b.downPaymentPaid.toLocaleString()}</Text>
-                  <Text style={styles.cardDetail}><Text style={styles.boldText}>Balance:</Text> ₱{(b.totalAmount - b.downPaymentPaid).toLocaleString()}</Text>
+                  <Text style={styles.cardDetail}><Text style={styles.boldText}>Balance:</Text> ₱{balance.toLocaleString()}</Text>
                   <Text style={styles.cardDetail}><Text style={styles.boldText}>Coordinator:</Text> {b.assignedStaff}</Text>
 
                   {b.status === 'New Inquiry' && (
@@ -231,6 +267,23 @@ export default function AdminDashboardScreen({ user, bookings, onUpdateBooking, 
                     </TouchableOpacity>
                   )}
 
+                  {canOpenSizing(b) && (
+                    <TouchableOpacity
+                      style={styles.sizingBtn}
+                      onPress={() => setOpenSizingId(sizingOpen ? null : b.id)}
+                    >
+                      <Text style={styles.sizingBtnText}>
+                        {sizingOpen ? 'Hide' : 'Open'} Sizing & Measurements
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+
+                  {sizingOpen && (
+                    <View style={styles.sizingWrap}>
+                      <SizingPanel booking={b} viewerRole="Admin" onUpdateBooking={onUpdateBooking} />
+                    </View>
+                  )}
+
                   {!closed && (
                     <View style={styles.manageBox}>
                       <Text style={styles.manageLabel}>Assign coordinator</Text>
@@ -254,6 +307,7 @@ export default function AdminDashboardScreen({ user, bookings, onUpdateBooking, 
                         <TextInput
                           style={styles.payInput}
                           placeholder="Amount in ₱"
+                          placeholderTextColor="#C4C4C4"
                           keyboardType="numeric"
                           value={payInputs[b.id] || ''}
                           onChangeText={(v) =>
@@ -266,6 +320,27 @@ export default function AdminDashboardScreen({ user, bookings, onUpdateBooking, 
                           onPress={() => handleAddPayment(b)}
                         >
                           <Text style={styles.payBtnText}>Record</Text>
+                        </TouchableOpacity>
+                      </View>
+
+                      <Text style={styles.manageLabel}>Add-on charges (extra attendants, etc.)</Text>
+                      <View style={styles.payRow}>
+                        <TextInput
+                          style={styles.payInput}
+                          placeholder={`Total add-ons in ₱ (now ₱${addOns.toLocaleString()})`}
+                          placeholderTextColor="#C4C4C4"
+                          keyboardType="numeric"
+                          value={addOnInputs[b.id] || ''}
+                          onChangeText={(v) =>
+                            setAddOnInputs((p) => ({ ...p, [b.id]: v.replace(/[^0-9.]/g, '') }))
+                          }
+                        />
+                        <TouchableOpacity
+                          style={[styles.payBtn, busy && styles.disabled]}
+                          disabled={busy}
+                          onPress={() => handleSetAddOns(b)}
+                        >
+                          <Text style={styles.payBtnText}>Set</Text>
                         </TouchableOpacity>
                       </View>
                     </View>
@@ -348,6 +423,9 @@ const styles = StyleSheet.create({
   actionBtnText: { color: COLORS.white, fontWeight: 'bold', fontSize: 13 },
   prepBtn: { backgroundColor: COLORS.blush, borderRadius: 10, paddingVertical: 10, alignItems: 'center', marginTop: 12 },
   prepBtnText: { color: COLORS.white, fontWeight: 'bold', fontSize: 13 },
+  sizingBtn: { backgroundColor: COLORS.soft, borderRadius: 10, paddingVertical: 10, alignItems: 'center', marginTop: 12 },
+  sizingBtnText: { color: COLORS.rose, fontWeight: 'bold', fontSize: 13 },
+  sizingWrap: { marginTop: 14, paddingTop: 14, borderTopWidth: 1, borderTopColor: COLORS.soft },
   disabled: { opacity: 0.5 },
 
   manageBox: { marginTop: 14, paddingTop: 12, borderTopWidth: 1, borderTopColor: COLORS.soft },
@@ -357,7 +435,7 @@ const styles = StyleSheet.create({
   chipActive: { backgroundColor: COLORS.rose },
   chipText: { fontSize: 12, fontWeight: '600', color: COLORS.plum },
   chipTextActive: { color: COLORS.white },
-  payRow: { flexDirection: 'row', gap: 8, alignItems: 'center' },
+  payRow: { flexDirection: 'row', gap: 8, alignItems: 'center', marginBottom: 10 },
   payInput: { flex: 1, backgroundColor: COLORS.soft, borderRadius: 10, padding: 10, fontSize: 14, color: COLORS.plum },
   payBtn: { backgroundColor: COLORS.rose, borderRadius: 10, paddingVertical: 11, paddingHorizontal: 18 },
   payBtnText: { color: COLORS.white, fontWeight: 'bold', fontSize: 13 },

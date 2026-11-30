@@ -15,7 +15,7 @@ import {
 } from '../authApi';
 
 const MIN_PASSWORD = 8;
-const PLACEHOLDER_COLOR = '#A0A0A0';
+const PLACEHOLDER_COLOR = '#C4C4C4';
 
 function BrandPanel() {
   return (

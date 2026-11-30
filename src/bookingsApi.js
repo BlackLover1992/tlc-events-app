@@ -12,6 +12,8 @@ const fromRow = (r) => ({
   guestCount: r.guest_count,
   totalAmount: Number(r.total_amount),
   downPaymentPaid: Number(r.down_payment_paid),
+  addOns: Number(r.add_ons_amount || 0),
+  sizingStatus: r.sizing_status || 'Names Only',
   status: r.status,
   assignedStaff: r.assigned_staff,
 });
@@ -57,6 +59,8 @@ export async function updateBooking(dbId, fields) {
   if (fields.status !== undefined) row.status = fields.status;
   if (fields.assignedStaff !== undefined) row.assigned_staff = fields.assignedStaff;
   if (fields.downPaymentPaid !== undefined) row.down_payment_paid = fields.downPaymentPaid;
+  if (fields.addOns !== undefined) row.add_ons_amount = fields.addOns;
+  if (fields.sizingStatus !== undefined) row.sizing_status = fields.sizingStatus;
 
   const { data, error } = await supabase
     .from('bookings')

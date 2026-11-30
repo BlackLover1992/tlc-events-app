@@ -4,12 +4,17 @@ import { COLORS } from '../theme';
 import { SAMPLE_CHECKLIST } from '../data';
 import { showAlert } from '../notify';
 import Page from '../components/Page';
+import SizingPanel from '../components/SizingPanel';
 import { useResponsive } from '../useResponsive';
+
+const canOpenSizing = (b) =>
+  b.status === 'Confirmed' || b.status === 'In Preparation' || b.status === 'Completed';
 
 export default function StaffDashboardScreen({ user, bookings, onUpdateBooking, onRefresh, onNavigate }) {
   const { isWide, isDesktop } = useResponsive();
   const [checklist, setChecklist] = useState(SAMPLE_CHECKLIST);
   const [busy, setBusy] = useState(false);
+  const [openSizingId, setOpenSizingId] = useState(null);
 
   const toggleTask = (taskId) => {
     setChecklist((prev) =>
@@ -62,29 +67,49 @@ export default function StaffDashboardScreen({ user, bookings, onUpdateBooking, 
           {assignedEvents.length === 0 && (
             <Text style={styles.emptyText}>No events are assigned to you yet.</Text>
           )}
-          {assignedEvents.map((event) => (
-            <View key={event.id} style={styles.eventCard}>
-              <View style={styles.cardHeader}>
-                <Text style={styles.eventType}>{event.eventType}</Text>
-                <Text style={styles.statusBadge}>{event.status}</Text>
-              </View>
-              <Text style={styles.clientName}>{event.clientName}</Text>
-              <Text style={styles.detailText}><Text style={styles.bold}>Package:</Text> {event.packageName}</Text>
-              <Text style={styles.detailText}><Text style={styles.bold}>Date:</Text> {event.eventDate}</Text>
-              <Text style={styles.detailText}><Text style={styles.bold}>Venue:</Text> {event.venue}</Text>
-              <Text style={styles.detailText}><Text style={styles.bold}>Motif:</Text> {event.motifName}</Text>
+          {assignedEvents.map((event) => {
+            const sizingOpen = openSizingId === event.id;
+            return (
+              <View key={event.id} style={styles.eventCard}>
+                <View style={styles.cardHeader}>
+                  <Text style={styles.eventType}>{event.eventType}</Text>
+                  <Text style={styles.statusBadge}>{event.status}</Text>
+                </View>
+                <Text style={styles.clientName}>{event.clientName}</Text>
+                <Text style={styles.detailText}><Text style={styles.bold}>Package:</Text> {event.packageName}</Text>
+                <Text style={styles.detailText}><Text style={styles.bold}>Date:</Text> {event.eventDate}</Text>
+                <Text style={styles.detailText}><Text style={styles.bold}>Venue:</Text> {event.venue}</Text>
+                <Text style={styles.detailText}><Text style={styles.bold}>Motif:</Text> {event.motifName}</Text>
 
-              {event.status === 'In Preparation' && (
-                <TouchableOpacity
-                  style={[styles.completeBtn, busy && styles.disabled]}
-                  disabled={busy}
-                  onPress={() => handleComplete(event)}
-                >
-                  <Text style={styles.completeBtnText}>Mark as Completed</Text>
-                </TouchableOpacity>
-              )}
-            </View>
-          ))}
+                {canOpenSizing(event) && (
+                  <TouchableOpacity
+                    style={styles.sizingBtn}
+                    onPress={() => setOpenSizingId(sizingOpen ? null : event.id)}
+                  >
+                    <Text style={styles.sizingBtnText}>
+                      {sizingOpen ? 'Hide' : 'Open'} Sizing & Measurements
+                    </Text>
+                  </TouchableOpacity>
+                )}
+
+                {sizingOpen && (
+                  <View style={styles.sizingWrap}>
+                    <SizingPanel booking={event} viewerRole="Staff" onUpdateBooking={onUpdateBooking} />
+                  </View>
+                )}
+
+                {event.status === 'In Preparation' && (
+                  <TouchableOpacity
+                    style={[styles.completeBtn, busy && styles.disabled]}
+                    disabled={busy}
+                    onPress={() => handleComplete(event)}
+                  >
+                    <Text style={styles.completeBtnText}>Mark as Completed</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+            );
+          })}
         </View>
 
         {/* Pre-Event Preparation Checklist */}
@@ -141,6 +166,9 @@ const styles = StyleSheet.create({
   clientName: { fontSize: 18, fontWeight: 'bold', color: COLORS.plum, marginBottom: 6 },
   detailText: { fontSize: 13, color: COLORS.plum, marginTop: 2 },
   bold: { fontWeight: 'bold' },
+  sizingBtn: { backgroundColor: COLORS.soft, borderRadius: 10, paddingVertical: 10, alignItems: 'center', marginTop: 12 },
+  sizingBtnText: { color: COLORS.rose, fontWeight: 'bold', fontSize: 13 },
+  sizingWrap: { marginTop: 14, paddingTop: 14, borderTopWidth: 1, borderTopColor: COLORS.soft },
   completeBtn: { backgroundColor: COLORS.rose, borderRadius: 10, paddingVertical: 10, alignItems: 'center', marginTop: 12 },
   completeBtnText: { color: COLORS.white, fontWeight: 'bold', fontSize: 13 },
   disabled: { opacity: 0.5 },
