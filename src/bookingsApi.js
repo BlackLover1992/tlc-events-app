@@ -26,9 +26,14 @@ export async function fetchBookings() {
 }
 
 export async function createBooking(b) {
+  const { data: sessionData } = await supabase.auth.getSession();
+  const authUser = sessionData?.session?.user;
+  if (!authUser) return { error: { message: 'You are not logged in.' } };
+
   const { data, error } = await supabase
     .from('bookings')
     .insert({
+      user_id: authUser.id,
       client_name: b.clientName,
       event_type: b.eventType,
       package_name: b.packageName,
@@ -53,7 +58,6 @@ export async function updateBooking(dbId, fields) {
   if (fields.assignedStaff !== undefined) row.assigned_staff = fields.assignedStaff;
   if (fields.downPaymentPaid !== undefined) row.down_payment_paid = fields.downPaymentPaid;
 
-  // .select().single() makes a blocked update (0 rows changed) show up as an error
   const { data, error } = await supabase
     .from('bookings')
     .update(row)

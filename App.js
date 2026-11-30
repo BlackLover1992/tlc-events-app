@@ -17,6 +17,7 @@ import {
   createBooking,
   updateBooking as updateBookingRow,
 } from './src/bookingsApi';
+import { signOut } from './src/authApi';
 import { COLORS } from './src/theme';
 
 export default function App() {
@@ -42,6 +43,12 @@ export default function App() {
   }, [user, route]);
 
   const navigate = (screenName, data = null) => {
+    if (screenName === 'LOGIN') {
+      // Logging out: end the session and clear everything in memory
+      signOut();
+      setUser(null);
+      setBookings([]);
+    }
     setRoute(screenName);
     setNavigationData(data);
   };
