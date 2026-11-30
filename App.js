@@ -1,5 +1,5 @@
 import { StatusBar } from 'expo-status-bar';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, View, Text, ActivityIndicator } from 'react-native';
 import { useState, useEffect } from 'react';
 import LoginScreen from './src/screens/LoginScreen';
 import DashboardScreen from './src/screens/DashboardScreen';
@@ -10,6 +10,7 @@ import BookingDetailsScreen from './src/screens/BookingDetailsScreen';
 import AgreementScreen from './src/screens/AgreementScreen';
 import ContractScreen from './src/screens/ContractScreen';
 import MyBookingsScreen from './src/screens/MyBookingsScreen';
+import MyBookingDetailScreen from './src/screens/MyBookingDetailScreen';
 import AdminDashboardScreen from './src/screens/AdminDashboardScreen';
 import StaffDashboardScreen from './src/screens/StaffDashboardScreen';
 import {
@@ -17,7 +18,7 @@ import {
   createBooking,
   updateBooking as updateBookingRow,
 } from './src/bookingsApi';
-import { signOut } from './src/authApi';
+import { signOut, restoreSession } from './src/authApi';
 import { COLORS } from './src/theme';
 
 export default function App() {
@@ -25,6 +26,32 @@ export default function App() {
   const [user, setUser] = useState(null);
   const [navigationData, setNavigationData] = useState(null);
   const [bookings, setBookings] = useState([]);
+  const [checking, setChecking] = useState(true);
+
+  const handleLogin = (u) => {
+    setUser(u);
+    if (u.role === 'Admin') {
+      setRoute('ADMIN_DASHBOARD');
+    } else if (u.role === 'Staff') {
+      setRoute('STAFF_DASHBOARD');
+    } else {
+      setRoute('DASHBOARD');
+    }
+  };
+
+  // On startup, restore a saved login so people stay signed in
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      const { user: restored } = await restoreSession();
+      if (!alive) return;
+      if (restored) handleLogin(restored);
+      setChecking(false);
+    })();
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   const loadBookings = async () => {
     const { bookings: list, error } = await fetchBookings();
@@ -37,7 +64,10 @@ export default function App() {
 
   // Refresh whenever a screen that shows bookings is opened
   useEffect(() => {
-    if (user && ['MY_BOOKINGS', 'ADMIN_DASHBOARD', 'STAFF_DASHBOARD'].includes(route)) {
+    if (
+      user &&
+      ['MY_BOOKINGS', 'MY_BOOKING_DETAIL', 'ADMIN_DASHBOARD', 'STAFF_DASHBOARD'].includes(route)
+    ) {
       loadBookings();
     }
   }, [user, route]);
@@ -67,16 +97,14 @@ export default function App() {
     return { booking };
   };
 
-  const handleLogin = (u) => {
-    setUser(u);
-    if (u.role === 'Admin') {
-      setRoute('ADMIN_DASHBOARD');
-    } else if (u.role === 'Staff') {
-      setRoute('STAFF_DASHBOARD');
-    } else {
-      setRoute('DASHBOARD');
-    }
-  };
+  if (checking) {
+    return (
+      <View style={[styles.container, styles.center, { backgroundColor: COLORS.pearl }]}>
+        <Text style={styles.splashBrand}>TLC</Text>
+        <ActivityIndicator color={COLORS.rose} />
+      </View>
+    );
+  }
 
   return (
     <View style={[styles.container, { backgroundColor: COLORS.pearl }]}>
@@ -93,6 +121,15 @@ export default function App() {
 
       {route === 'MY_BOOKINGS' && user && (
         <MyBookingsScreen user={user} bookings={bookings} onNavigate={navigate} />
+      )}
+
+      {route === 'MY_BOOKING_DETAIL' && navigationData && user && (
+        <MyBookingDetailScreen
+          user={user}
+          booking={navigationData}
+          bookings={bookings}
+          onNavigate={navigate}
+        />
       )}
 
       {route === 'PACKAGES' && user && (
@@ -171,4 +208,6 @@ export default function App() {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
+  center: { alignItems: 'center', justifyContent: 'center' },
+  splashBrand: { fontSize: 56, fontWeight: 'bold', color: COLORS.rose, letterSpacing: 3, marginBottom: 16 },
 });

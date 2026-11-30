@@ -17,6 +17,15 @@ async function loadProfile(authUser) {
   };
 }
 
+// Called when the app opens: returns the saved login, if there is one
+export async function restoreSession() {
+  const { data, error } = await supabase.auth.getSession();
+  if (error || !data?.session?.user) return { user: null };
+  const result = await loadProfile(data.session.user);
+  if (result.error) return { user: null };
+  return { user: result.user };
+}
+
 export async function signIn(email, password) {
   const { data, error } = await supabase.auth.signInWithPassword({ email, password });
   if (error) {
@@ -34,7 +43,6 @@ export async function signUp(name, email, password) {
     options: { data: { full_name: name } },
   });
   if (error) return { error };
-  // With email confirmation on, there is no session until the code is entered
   if (!data.session) return { needsConfirmation: true };
   return loadProfile(data.user);
 }
