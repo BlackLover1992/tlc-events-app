@@ -1,6 +1,6 @@
 import { StatusBar } from 'expo-status-bar';
 import { StyleSheet, View } from 'react-native';
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import LoginScreen from './src/screens/LoginScreen';
 import DashboardScreen from './src/screens/DashboardScreen';
 import PackageCatalogScreen from './src/screens/PackageCatalogScreen';
@@ -12,22 +12,40 @@ import ContractScreen from './src/screens/ContractScreen';
 import MyBookingsScreen from './src/screens/MyBookingsScreen';
 import AdminDashboardScreen from './src/screens/AdminDashboardScreen';
 import StaffDashboardScreen from './src/screens/StaffDashboardScreen';
-import { SAMPLE_BOOKINGS } from './src/data';
+import { fetchBookings, createBooking } from './src/bookingsApi';
 import { COLORS } from './src/theme';
 
 export default function App() {
   const [route, setRoute] = useState('LOGIN');
   const [user, setUser] = useState(null);
   const [navigationData, setNavigationData] = useState(null);
-  const [bookings, setBookings] = useState(SAMPLE_BOOKINGS);
+  const [bookings, setBookings] = useState([]);
+
+  const loadBookings = async () => {
+    const { bookings: list, error } = await fetchBookings();
+    if (error) {
+      console.warn('Could not load bookings:', error.message);
+      return;
+    }
+    setBookings(list);
+  };
+
+  // Load bookings after login, and refresh whenever My Bookings is opened
+  useEffect(() => {
+    if (user) loadBookings();
+  }, [user, route === 'MY_BOOKINGS']);
 
   const navigate = (screenName, data = null) => {
     setRoute(screenName);
     setNavigationData(data);
   };
 
-  const addBooking = (b) =>
-    setBookings((prev) => [...prev, { ...b, id: `BK-${1001 + prev.length}` }]);
+  const addBooking = async (b) => {
+    const { booking, error } = await createBooking(b);
+    if (error) return { error };
+    setBookings((prev) => [...prev, booking]);
+    return { booking };
+  };
 
   const handleLogin = (u) => {
     setUser(u);

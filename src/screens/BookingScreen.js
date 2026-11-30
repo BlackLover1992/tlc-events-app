@@ -15,8 +15,8 @@ export default function BookingScreen({ data, user, onNavigate, onBack, onAddBoo
   const [selectedMotif, setSelectedMotif] = useState(null);
   const [date, setDate] = useState(new Date());
   const [showPicker, setShowPicker] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
 
-  // Formats date to: Month Day, Year (e.g., December 25, 2025)
   const formatDate = (d) => {
     return d.toLocaleDateString('en-US', {
       month: 'long',
@@ -30,14 +30,16 @@ export default function BookingScreen({ data, user, onNavigate, onBack, onAddBoo
     if (selectedDate) setDate(selectedDate);
   };
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
+    if (submitting) return;
     if (!selectedMotif) {
       showAlert('Please select a motif');
       return;
     }
 
+    setSubmitting(true);
     const pkg = data.package;
-    onAddBooking({
+    const { error } = await onAddBooking({
       clientName: user.name,
       eventType: pkg.categoryName,
       packageName: pkg.name,
@@ -50,6 +52,12 @@ export default function BookingScreen({ data, user, onNavigate, onBack, onAddBoo
       status: 'New Inquiry',
       assignedStaff: 'Unassigned',
     });
+    setSubmitting(false);
+
+    if (error) {
+      showAlert('Could not submit', 'Please check your connection and try again.');
+      return;
+    }
 
     showAlert(
       'Inquiry Submitted!',
@@ -123,8 +131,12 @@ export default function BookingScreen({ data, user, onNavigate, onBack, onAddBoo
         ))}
       </View>
 
-      <TouchableOpacity style={styles.btn} onPress={handleSubmit}>
-        <Text style={styles.btnText}>Submit Inquiry to TLC</Text>
+      <TouchableOpacity
+        style={[styles.btn, submitting && { opacity: 0.6 }]}
+        onPress={handleSubmit}
+        disabled={submitting}
+      >
+        <Text style={styles.btnText}>{submitting ? 'Submitting...' : 'Submit Inquiry to TLC'}</Text>
       </TouchableOpacity>
     </ScrollView>
   );
