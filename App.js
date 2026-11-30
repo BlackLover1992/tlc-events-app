@@ -6,32 +6,108 @@ import DashboardScreen from './src/screens/DashboardScreen';
 import PackageCatalogScreen from './src/screens/PackageCatalogScreen';
 import PackageDetailsScreen from './src/screens/PackageDetailsScreen';
 import BookingScreen from './src/screens/BookingScreen';
+import BookingDetailsScreen from './src/screens/BookingDetailsScreen';
 import AgreementScreen from './src/screens/AgreementScreen';
 import ContractScreen from './src/screens/ContractScreen';
+import AdminDashboardScreen from './src/screens/AdminDashboardScreen';
+import StaffDashboardScreen from './src/screens/StaffDashboardScreen';
 import { COLORS } from './src/theme';
 
 export default function App() {
-  const [currentRoute, setCurrentRoute] = useState('LOGIN');
+  const [route, setRoute] = useState('LOGIN');
   const [user, setUser] = useState(null);
-  const [navData, setNavData] = useState(null);
+  const [navigationData, setNavigationData] = useState(null);
 
   const navigate = (screenName, data = null) => {
-    setCurrentRoute(screenName);
-    if (data) setNavData(data);
+    setRoute(screenName);
+    setNavigationData(data);
+  };
+
+  const handleLogin = (u) => {
+    setUser(u);
+    if (u.role === 'Admin') {
+      setRoute('ADMIN_DASHBOARD');
+    } else if (u.role === 'Staff') {
+      setRoute('STAFF_DASHBOARD');
+    } else {
+      setRoute('DASHBOARD');
+    }
   };
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { backgroundColor: COLORS.pearl }]}>
       <StatusBar style="auto" backgroundColor={COLORS.blush} />
-      {currentRoute === 'LOGIN' && <LoginScreen onLogin={(u) => { setUser(u); navigate('DASHBOARD'); }} />}
-      {currentRoute === 'DASHBOARD' && <DashboardScreen user={user} onNavigate={navigate} />}
-      {currentRoute === 'PACKAGES' && <PackageCatalogScreen onNavigate={navigate} />}
-      {currentRoute === 'PACKAGE_DETAILS' && <PackageDetailsScreen package={navData} onNavigate={navigate} onBack={() => navigate('PACKAGES')} />}
-      {currentRoute === 'BOOKING' && <BookingScreen data={navData} onNavigate={navigate} onBack={() => navigate('PACKAGE_DETAILS', navData.package)} />}
-      {currentRoute === 'AGREEMENT' && <AgreementScreen data={navData} user={user} onNavigate={navigate} onBack={() => navigate('BOOKING', navData)} />}
-      {currentRoute === 'CONTRACT' && <ContractScreen data={navData} user={user} onNavigate={navigate} />}
+
+      {route === 'LOGIN' && (
+        <LoginScreen onLogin={handleLogin} />
+      )}
+
+      {/* CLIENT ROUTES */}
+      {route === 'DASHBOARD' && user && (
+        <DashboardScreen user={user} onNavigate={navigate} />
+      )}
+
+      {route === 'PACKAGES' && user && (
+        <PackageCatalogScreen onNavigate={navigate} />
+      )}
+
+      {route === 'PACKAGE_DETAILS' && navigationData && user && (
+        <PackageDetailsScreen
+          package={navigationData}
+          user={user}
+          onNavigate={navigate}
+          onBack={() => navigate('PACKAGES')}
+        />
+      )}
+
+      {route === 'BOOKING' && navigationData && user && (
+        <BookingScreen
+          data={navigationData}
+          user={user}
+          onNavigate={navigate}
+          onBack={() => navigate('PACKAGE_DETAILS', navigationData.package)}
+        />
+      )}
+
+      {route === 'BOOKING_DETAILS' && navigationData && user && (
+        <BookingDetailsScreen
+          data={navigationData}
+          user={user}
+          onNavigate={navigate}
+          onBack={() => navigate('BOOKING', navigationData)}
+        />
+      )}
+
+      {route === 'AGREEMENT' && navigationData && user && (
+        <AgreementScreen
+          data={navigationData}
+          user={user}
+          onNavigate={navigate}
+          onBack={() => navigate('BOOKING_DETAILS', navigationData)}
+        />
+      )}
+
+      {route === 'CONTRACT' && navigationData && user && (
+        <ContractScreen
+          data={navigationData}
+          user={user}
+          onNavigate={navigate}
+        />
+      )}
+
+      {/* ADMIN ROUTE */}
+      {route === 'ADMIN_DASHBOARD' && user && (
+        <AdminDashboardScreen user={user} onNavigate={navigate} />
+      )}
+
+      {/* STAFF ROUTE */}
+      {route === 'STAFF_DASHBOARD' && user && (
+        <StaffDashboardScreen user={user} onNavigate={navigate} />
+      )}
     </View>
   );
 }
 
-const styles = StyleSheet.create({ container: { flex: 1 } });
+const styles = StyleSheet.create({
+  container: { flex: 1 },
+});

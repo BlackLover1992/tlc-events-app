@@ -5,7 +5,6 @@ export const SAMPLE_USER = {
   role: 'Client',
 };
 
-// 1. The main categories shown on the initial screen
 export const EVENT_CATEGORIES = [
   {
     id: 'CAT01',
@@ -33,7 +32,6 @@ export const EVENT_CATEGORIES = [
   },
 ];
 
-// 2. Specific packages filtered by category
 export const PACKAGES = [
   {
     id: 'PKG001',
@@ -82,9 +80,63 @@ export const PACKAGES = [
 ];
 
 export const MOTIFS = [
-  { id: 'M01', name: 'Blush Pink Wedding', color: '#E8A1BB', available: true },
-  { id: 'M02', name: 'Classic White Wedding', color: '#FFFFFF', available: true },
-  { id: 'M03', name: 'Royal Blue & Silver', color: '#49323D', available: false },
-  { id: 'M04', name: 'Enchanted Garden', color: '#C69A78', available: true },
-  { id: 'M05', name: 'Rose Gold Debut', color: '#AD5278', available: true },
+  { id: 'M01', name: 'Blush Pink Wedding', color: '#E8A1BB', available: true, reservedDates: ['2025-12-05'] },
+  { id: 'M02', name: 'Classic White Wedding', color: '#FFFFFF', available: true, reservedDates: [] },
+  { id: 'M03', name: 'Royal Blue & Silver', color: '#49323D', available: false, reservedDates: ['2025-11-20'] },
+  { id: 'M04', name: 'Enchanted Garden', color: '#C69A78', available: true, reservedDates: [] },
+  { id: 'M05', name: 'Rose Gold Debut', color: '#AD5278', available: true, reservedDates: ['2025-12-18'] },
+];
+
+// Sample Bookings for Admin and Staff Management
+export const SAMPLE_BOOKINGS = [
+  {
+    id: 'BK-1001',
+    clientName: 'Maria Clara',
+    eventType: 'Wedding Packages',
+    packageName: 'Eternal Blush Wedding',
+    motifName: 'Blush Pink Wedding',
+    eventDate: '2025-12-05',
+    venue: 'Grand Palazzo Hotel, Manila',
+    guestCount: 180,
+    totalAmount: 150000,
+    downPaymentPaid: 75000,
+    status: 'Confirmed',
+    assignedStaff: 'Elena Santos',
+  },
+  {
+    id: 'BK-1002',
+    clientName: 'Juan Dela Cruz',
+    eventType: 'Debut Packages',
+    packageName: 'Royal Debut Celebration',
+    motifName: 'Rose Gold Debut',
+    eventDate: '2025-12-18',
+    venue: 'Fernwood Garden, Quezon City',
+    guestCount: 140,
+    totalAmount: 95000,
+    downPaymentPaid: 0,
+    status: 'New Inquiry',
+    assignedStaff: 'Unassigned',
+  },
+  {
+    id: 'BK-1003',
+    clientName: 'Sophia Reyes',
+    eventType: 'Baptism Packages',
+    packageName: 'Garden Baptism Bliss',
+    motifName: 'Enchanted Garden',
+    eventDate: '2026-01-10',
+    venue: 'St. Jude Parish Hall',
+    guestCount: 90,
+    totalAmount: 65000,
+    downPaymentPaid: 32500,
+    status: 'In Preparation',
+    assignedStaff: 'Elena Santos',
+  },
+];
+
+// Sample Staff Checklist items
+export const SAMPLE_CHECKLIST = [
+  { id: 'TK01', task: 'Confirm venue logistics and sound permit', category: 'Venue', completed: true },
+  { id: 'TK02', task: 'Coordinate floral centerpiece delivery with supplier', category: 'Decor', completed: false },
+  { id: 'TK03', task: 'Schedule entourage sizing appointment', category: 'Sizing', completed: true },
+  { id: 'TK04', task: 'Finalize program line-up with host', category: 'Program', completed: false },
 ];
