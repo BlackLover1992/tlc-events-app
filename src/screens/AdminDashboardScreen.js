@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
 import { StyleSheet, View, Text, TextInput, TouchableOpacity } from 'react-native';
 import { COLORS } from '../theme';
-import { MOTIFS } from '../data';
 import { showAlert } from '../notify';
 import Page from '../components/Page';
 import SizingPanel from '../components/SizingPanel';
+import InclusionsView from '../components/InclusionsView';
+import CatalogManager from '../components/CatalogManager';
 import { useResponsive, colWidth } from '../useResponsive';
 
 // Coordinators an admin can assign. Edit this list to add staff names.
@@ -14,16 +15,29 @@ const STAFF_LIST = ['Elena Santos', 'TLC Coordinator'];
 const canOpenSizing = (b) =>
   b.status === 'Confirmed' || b.status === 'In Preparation' || b.status === 'Completed';
 
-export default function AdminDashboardScreen({ user, bookings, onUpdateBooking, onRefresh, onNavigate }) {
+export default function AdminDashboardScreen({
+  user,
+  bookings,
+  motifs = [],
+  packages = [],
+  changes = [],
+  onUpdateBooking,
+  onRefresh,
+  onReloadCatalog,
+  onNavigate,
+}) {
   const { isWide, isDesktop } = useResponsive();
-  const [activeTab, setActiveTab] = useState('OVERVIEW'); // 'OVERVIEW' | 'BOOKINGS' | 'MOTIFS'
+  const [activeTab, setActiveTab] = useState('OVERVIEW'); // 'OVERVIEW' | 'BOOKINGS' | 'CATALOG'
+  const [catalogStart, setCatalogStart] = useState('PACKAGES');
   const [busy, setBusy] = useState(false);
   const [payInputs, setPayInputs] = useState({});
   const [addOnInputs, setAddOnInputs] = useState({});
   const [openSizingId, setOpenSizingId] = useState(null);
+  const [openInclId, setOpenInclId] = useState(null);
 
   const newestFirst = [...bookings].reverse();
   const pending = newestFirst.filter((b) => b.status === 'New Inquiry');
+  const pendingCatalog = changes.filter((c) => c.status === 'Pending').length;
 
   const totalRevenue = bookings.reduce((sum, b) => sum + (b.downPaymentPaid || 0), 0);
   const pendingInquiries = pending.length;
@@ -31,7 +45,6 @@ export default function AdminDashboardScreen({ user, bookings, onUpdateBooking, 
 
   const cardCols = isDesktop ? 2 : 1;
   const metricCols = isDesktop ? 4 : 2;
-  const motifCols = isDesktop ? 3 : isWide ? 2 : 1;
 
   const run = async (booking, fields, okTitle, okMessage) => {
     if (busy) return;
@@ -90,6 +103,13 @@ export default function AdminDashboardScreen({ user, bookings, onUpdateBooking, 
     );
   };
 
+  const tabLabel = (key) =>
+    key === 'OVERVIEW'
+      ? 'Overview'
+      : key === 'BOOKINGS'
+      ? `Bookings (${bookings.length})`
+      : `Catalog${pendingCatalog ? ` (${pendingCatalog})` : ''}`;
+
   return (
     <Page maxWidth={1200}>
       {/* Header */}
@@ -112,29 +132,37 @@ export default function AdminDashboardScreen({ user, bookings, onUpdateBooking, 
 
       {/* Quick Navigation Tabs */}
       <View style={[styles.tabContainer, isWide && styles.tabContainerWide]}>
-        <TouchableOpacity
-          style={[styles.tab, activeTab === 'OVERVIEW' && styles.activeTab]}
-          onPress={() => setActiveTab('OVERVIEW')}
-        >
-          <Text style={[styles.tabText, activeTab === 'OVERVIEW' && styles.activeTabText]}>Overview</Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={[styles.tab, activeTab === 'BOOKINGS' && styles.activeTab]}
-          onPress={() => setActiveTab('BOOKINGS')}
-        >
-          <Text style={[styles.tabText, activeTab === 'BOOKINGS' && styles.activeTabText]}>Bookings ({bookings.length})</Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={[styles.tab, activeTab === 'MOTIFS' && styles.activeTab]}
-          onPress={() => setActiveTab('MOTIFS')}
-        >
-          <Text style={[styles.tabText, activeTab === 'MOTIFS' && styles.activeTabText]}>Motif Inventory</Text>
-        </TouchableOpacity>
+        {['OVERVIEW', 'BOOKINGS', 'CATALOG'].map((key) => (
+          <TouchableOpacity
+            key={key}
+            style={[styles.tab, activeTab === key && styles.activeTab]}
+            onPress={() => {
+              if (key === 'CATALOG') setCatalogStart('PACKAGES');
+              setActiveTab(key);
+            }}
+          >
+            <Text style={[styles.tabText, activeTab === key && styles.activeTabText]}>{tabLabel(key)}</Text>
+          </TouchableOpacity>
+        ))}
       </View>
 
       {/* TAB 1: OVERVIEW METRICS */}
       {activeTab === 'OVERVIEW' && (
         <View style={styles.section}>
+          {pendingCatalog > 0 && (
+            <TouchableOpacity
+              style={styles.notice}
+              onPress={() => {
+                setCatalogStart('APPROVALS');
+                setActiveTab('CATALOG');
+              }}
+            >
+              <Text style={styles.noticeText}>
+                ⏳ {pendingCatalog} catalog change{pendingCatalog === 1 ? '' : 's'} waiting for your approval. Tap to review.
+              </Text>
+            </TouchableOpacity>
+          )}
+
           <Text style={styles.sectionTitle}>Financial & Event Analytics</Text>
 
           <View style={styles.metricsGrid}>
@@ -158,7 +186,7 @@ export default function AdminDashboardScreen({ user, bookings, onUpdateBooking, 
 
             <View style={[styles.metricCard, { width: colWidth(metricCols) }]}>
               <Text style={styles.metricIcon}>🎨</Text>
-              <Text style={styles.metricValue}>{MOTIFS.filter((m) => m.available).length}</Text>
+              <Text style={styles.metricValue}>{motifs.filter((m) => m.available).length}</Text>
               <Text style={styles.metricLabel}>Active Motifs</Text>
             </View>
           </View>
@@ -213,10 +241,11 @@ export default function AdminDashboardScreen({ user, bookings, onUpdateBooking, 
               const addOns = b.addOns || 0;
               const balance = b.totalAmount + addOns - b.downPaymentPaid;
               const sizingOpen = openSizingId === b.id;
+              const inclOpen = openInclId === b.id;
               return (
                 <View
                   key={b.id}
-                  style={[styles.bookingCard, { width: sizingOpen ? '100%' : colWidth(cardCols) }]}
+                  style={[styles.bookingCard, { width: sizingOpen || inclOpen ? '100%' : colWidth(cardCols) }]}
                 >
                   <View style={styles.cardHeader}>
                     <Text style={styles.bookingId}>{b.id}</Text>
@@ -265,6 +294,37 @@ export default function AdminDashboardScreen({ user, bookings, onUpdateBooking, 
                     >
                       <Text style={styles.prepBtnText}>Move to In Preparation</Text>
                     </TouchableOpacity>
+                  )}
+
+                  <TouchableOpacity
+                    style={styles.sizingBtn}
+                    onPress={() => setOpenInclId(inclOpen ? null : b.id)}
+                  >
+                    <Text style={styles.sizingBtnText}>{inclOpen ? 'Hide' : 'View'} Package Inclusions</Text>
+                  </TouchableOpacity>
+
+                  {inclOpen && (
+                    <View style={styles.sizingWrap}>
+                      <InclusionsView
+                        inclusions={b.snapshot}
+                        eligible={b.freebiesEligible}
+                        busy={busy}
+                        emptyText="No inclusions were recorded for this booking."
+                        onToggleEligible={
+                          closed
+                            ? undefined
+                            : (v) =>
+                                run(
+                                  b,
+                                  { freebiesEligible: v },
+                                  'Freebies Updated',
+                                  v
+                                    ? `${b.id}: freebies apply.`
+                                    : `${b.id}: freebies forfeited because the package was customized.`
+                                )
+                        }
+                      />
+                    </View>
                   )}
 
                   {canOpenSizing(b) && (
@@ -352,26 +412,19 @@ export default function AdminDashboardScreen({ user, bookings, onUpdateBooking, 
         </View>
       )}
 
-      {/* TAB 3: MOTIF INVENTORY MANAGEMENT */}
-      {activeTab === 'MOTIFS' && (
+      {/* TAB 3: CATALOG (packages, motifs, approvals) */}
+      {activeTab === 'CATALOG' && (
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Motif & Styling Inventory</Text>
-          <View style={styles.cardGrid}>
-            {MOTIFS.map((m) => (
-              <View key={m.id} style={[styles.motifCard, { width: colWidth(motifCols) }]}>
-                <View style={styles.motifHeader}>
-                  <View style={[styles.colorBubble, { backgroundColor: m.color }]} />
-                  <Text style={styles.motifName}>{m.name}</Text>
-                </View>
-                <Text style={styles.cardDetail}>
-                  <Text style={styles.boldText}>Status:</Text> {m.available ? 'Active & Bookable' : 'Unavailable'}
-                </Text>
-                <Text style={styles.cardDetail}>
-                  <Text style={styles.boldText}>Reserved Dates:</Text> {m.reservedDates.length > 0 ? m.reservedDates.join(', ') : 'None'}
-                </Text>
-              </View>
-            ))}
-          </View>
+          <Text style={styles.sectionTitle}>Packages & Motifs</Text>
+          <CatalogManager
+            role="Admin"
+            user={user}
+            packages={packages}
+            motifs={motifs}
+            changes={changes}
+            onReload={onReloadCatalog}
+            initialTab={catalogStart}
+          />
         </View>
       )}
 
@@ -389,11 +442,14 @@ const styles = StyleSheet.create({
   logoutText: { color: COLORS.rose, fontWeight: 'bold' },
 
   tabContainer: { flexDirection: 'row', backgroundColor: COLORS.soft, borderRadius: 14, padding: 4, marginBottom: 20 },
-  tabContainerWide: { maxWidth: 560 },
+  tabContainerWide: { maxWidth: 600 },
   tab: { flex: 1, paddingVertical: 10, alignItems: 'center', borderRadius: 10 },
   activeTab: { backgroundColor: COLORS.rose },
   tabText: { fontSize: 13, fontWeight: 'bold', color: COLORS.plum },
   activeTabText: { color: COLORS.white },
+
+  notice: { backgroundColor: '#FFF4DB', borderRadius: 12, padding: 14 },
+  noticeText: { fontSize: 14, color: '#7A5A10', fontWeight: '600', lineHeight: 20 },
 
   section: { gap: 14 },
   sectionTitle: { fontSize: 18, fontWeight: 'bold', color: COLORS.plum, marginVertical: 8 },
@@ -440,9 +496,5 @@ const styles = StyleSheet.create({
   payBtn: { backgroundColor: COLORS.rose, borderRadius: 10, paddingVertical: 11, paddingHorizontal: 18 },
   payBtnText: { color: COLORS.white, fontWeight: 'bold', fontSize: 13 },
 
-  motifCard: { backgroundColor: COLORS.white, borderRadius: 16, padding: 16, elevation: 2 },
-  motifHeader: { flexDirection: 'row', alignItems: 'center', marginBottom: 8 },
-  colorBubble: { width: 18, height: 18, borderRadius: 9, marginRight: 10, borderWidth: 1, borderColor: COLORS.gray },
-  motifName: { fontSize: 16, fontWeight: 'bold', color: COLORS.plum },
   bottomSpacer: { height: 60 },
 });

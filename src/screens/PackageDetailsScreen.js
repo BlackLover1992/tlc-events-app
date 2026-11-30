@@ -1,43 +1,72 @@
 import React from 'react';
-import { StyleSheet, View, Text, TouchableOpacity, ScrollView, Image } from 'react-native';
+import { StyleSheet, View, Text, TouchableOpacity } from 'react-native';
 import { COLORS } from '../theme';
+import { EVENT_CATEGORIES } from '../data';
+import Page from '../components/Page';
+import InclusionsView from '../components/InclusionsView';
+import { useResponsive } from '../useResponsive';
 
 export default function PackageDetailsScreen({ package: pkg, onNavigate, onBack }) {
+  const { isDesktop } = useResponsive();
+  const icon = (EVENT_CATEGORIES.find((c) => c.id === pkg.categoryId) || {}).icon || '🎉';
+
+  const summary = (
+    <View style={styles.card}>
+      <Text style={styles.icon}>{icon}</Text>
+      <Text style={styles.cat}>{pkg.categoryName}</Text>
+      <Text style={styles.name}>{pkg.name}</Text>
+      <Text style={styles.price}>₱{pkg.price.toLocaleString()}</Text>
+      {pkg.guestCapacity ? <Text style={styles.meta}>Up to {pkg.guestCapacity} guests</Text> : null}
+      <TouchableOpacity style={styles.bookBtn} onPress={() => onNavigate('BOOKING', { package: pkg })}>
+        <Text style={styles.bookText}>Book this Package</Text>
+      </TouchableOpacity>
+    </View>
+  );
+
+  const details = (
+    <View style={styles.card}>
+      {pkg.description ? <Text style={styles.desc}>{pkg.description}</Text> : null}
+      <Text style={styles.sectionTitle}>Package Inclusions</Text>
+      <InclusionsView inclusions={pkg.inclusions} />
+    </View>
+  );
+
   return (
-    <ScrollView style={styles.container} showsVerticalScrollIndicator={false}>
-      <TouchableOpacity style={styles.backBtn} onPress={onBack}>
-        <Text style={styles.backText}>Back to Packages</Text>
+    <Page maxWidth={1000}>
+      <TouchableOpacity onPress={onBack} style={styles.backBtn}>
+        <Text style={styles.back}>‹ Back to Packages</Text>
       </TouchableOpacity>
 
-      <Image style={styles.image} source={{ uri: pkg.image }} />
-
-      <View style={styles.content}>
-        <Text style={styles.category}>{pkg.category}</Text>
-        <Text style={styles.name}>{pkg.name}</Text>
-        <Text style={styles.price}>₱{pkg.price.toLocaleString()}</Text>
-        <Text style={styles.description}>{pkg.description}</Text>
-
-        <TouchableOpacity 
-          style={styles.bookBtn} 
-          onPress={() => onNavigate('BOOKING', { package: pkg })}
-        >
-          <Text style={styles.bookBtnText}>Select Date & Motif</Text>
-        </TouchableOpacity>
-      </View>
-    </ScrollView>
+      {isDesktop ? (
+        <View style={styles.twoCol}>
+          <View style={styles.left}>{summary}</View>
+          <View style={styles.right}>{details}</View>
+        </View>
+      ) : (
+        <View>
+          {summary}
+          {details}
+        </View>
+      )}
+      <View style={{ height: 40 }} />
+    </Page>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: COLORS.pearl },
-  backBtn: { padding: 16 },
-  backText: { fontSize: 15, color: COLORS.rose, fontWeight: 'bold' },
-  image: { width: '100%', height: 250 },
-  content: { padding: 20 },
-  category: { fontSize: 13, fontWeight: 'bold', color: COLORS.blush, textTransform: 'uppercase' },
-  name: { fontSize: 24, fontWeight: 'bold', color: COLORS.plum, marginBottom: 10 },
-  price: { fontSize: 18, fontWeight: 'bold', color: COLORS.rose, marginBottom: 10 },
-  description: { fontSize: 14, color: COLORS.gray, lineHeight: 22, marginBottom: 20 },
-  bookBtn: { backgroundColor: COLORS.rose, borderRadius: 14, padding: 18, alignItems: 'center' },
-  bookBtnText: { color: COLORS.white, fontWeight: 'bold', fontSize: 16 },
+  backBtn: { marginTop: 4, marginBottom: 10 },
+  back: { fontSize: 16, color: COLORS.rose, fontWeight: 'bold' },
+  twoCol: { flexDirection: 'row', gap: 20, alignItems: 'flex-start' },
+  left: { width: '34%' },
+  right: { flex: 1 },
+  card: { backgroundColor: COLORS.white, borderRadius: 18, padding: 20, marginBottom: 16, borderWidth: 1, borderColor: COLORS.soft },
+  icon: { fontSize: 44, textAlign: 'center', marginBottom: 8 },
+  cat: { fontSize: 11, fontWeight: 'bold', color: COLORS.blush, textTransform: 'uppercase', textAlign: 'center' },
+  name: { fontSize: 22, fontWeight: 'bold', color: COLORS.plum, textAlign: 'center', marginTop: 2 },
+  price: { fontSize: 26, fontWeight: 'bold', color: COLORS.rose, textAlign: 'center', marginVertical: 8 },
+  meta: { fontSize: 14, color: COLORS.gray, textAlign: 'center' },
+  bookBtn: { backgroundColor: COLORS.rose, borderRadius: 12, paddingVertical: 14, alignItems: 'center', marginTop: 18 },
+  bookText: { color: COLORS.white, fontWeight: 'bold', fontSize: 16 },
+  desc: { fontSize: 14, color: COLORS.plum, lineHeight: 21, marginBottom: 16 },
+  sectionTitle: { fontSize: 18, fontWeight: 'bold', color: COLORS.plum, marginBottom: 10 },
 });

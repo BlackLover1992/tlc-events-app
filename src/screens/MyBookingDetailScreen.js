@@ -3,6 +3,7 @@ import { StyleSheet, View, Text, TouchableOpacity } from 'react-native';
 import { COLORS } from '../theme';
 import Page from '../components/Page';
 import SizingPanel from '../components/SizingPanel';
+import InclusionsView from '../components/InclusionsView';
 import { useResponsive } from '../useResponsive';
 
 const STATUS_COLORS = {
@@ -47,7 +48,7 @@ export default function MyBookingDetailScreen({ booking: initial, bookings, onNa
       </TouchableOpacity>
 
       <View style={isDesktop ? styles.twoCol : null}>
-        {/* LEFT: booking summary */}
+        {/* LEFT: booking summary and package inclusions */}
         <View style={isDesktop ? styles.leftCol : null}>
           <View style={styles.card}>
             <View style={styles.row}>
@@ -74,6 +75,15 @@ export default function MyBookingDetailScreen({ booking: initial, bookings, onNa
               <Detail label="Balance" value={peso(balance)} />
             </View>
           </View>
+
+          <View style={styles.card}>
+            <Text style={styles.cardHeading}>Package Inclusions</Text>
+            <InclusionsView
+              inclusions={booking.snapshot}
+              eligible={booking.freebiesEligible}
+              emptyText="No inclusions were recorded for this booking."
+            />
+          </View>
         </View>
 
         {/* RIGHT: sizing & measurements */}
@@ -92,10 +102,11 @@ const styles = StyleSheet.create({
   back: { fontSize: 16, color: COLORS.rose, fontWeight: 'bold' },
 
   twoCol: { flexDirection: 'row', gap: 24, alignItems: 'flex-start' },
-  leftCol: { width: '34%' },
+  leftCol: { width: '36%' },
   rightCol: { flex: 1 },
 
   card: { backgroundColor: 'white', borderRadius: 16, padding: 18, marginBottom: 20, borderWidth: 1, borderColor: COLORS.soft },
+  cardHeading: { fontSize: 18, fontWeight: 'bold', color: COLORS.plum, marginBottom: 10 },
   row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
   bookingId: { fontSize: 13, color: COLORS.gray, fontWeight: '600' },
   badge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12 },

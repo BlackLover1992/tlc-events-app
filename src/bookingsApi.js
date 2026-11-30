@@ -6,6 +6,9 @@ const fromRow = (r) => ({
   clientName: r.client_name,
   eventType: r.event_type,
   packageName: r.package_name,
+  packageId: r.package_id,
+  snapshot: r.package_snapshot || {},
+  freebiesEligible: r.freebies_eligible !== false,
   motifName: r.motif_name,
   eventDate: r.event_date,
   venue: r.venue,
@@ -32,10 +35,12 @@ export async function createBooking(b) {
   const authUser = sessionData?.session?.user;
   if (!authUser) return { error: { message: 'You are not logged in.' } };
 
+  // The price, package name and inclusions are filled in by the database from the package
   const { data, error } = await supabase
     .from('bookings')
     .insert({
       user_id: authUser.id,
+      package_id: b.packageId,
       client_name: b.clientName,
       event_type: b.eventType,
       package_name: b.packageName,
@@ -61,6 +66,7 @@ export async function updateBooking(dbId, fields) {
   if (fields.downPaymentPaid !== undefined) row.down_payment_paid = fields.downPaymentPaid;
   if (fields.addOns !== undefined) row.add_ons_amount = fields.addOns;
   if (fields.sizingStatus !== undefined) row.sizing_status = fields.sizingStatus;
+  if (fields.freebiesEligible !== undefined) row.freebies_eligible = fields.freebiesEligible;
 
   const { data, error } = await supabase
     .from('bookings')

@@ -20,18 +20,15 @@ import {
   createBooking,
   updateBooking as updateBookingRow,
 } from './src/bookingsApi';
+import { fetchPackages, fetchMotifs, fetchChanges } from './src/catalogApi';
 import { signOut, restoreSession } from './src/authApi';
 import { COLORS } from './src/theme';
 
 // Screens not redesigned yet: on desktop they sit in a centered, narrower column
-const NARROW_ROUTES = [
-  'PACKAGES',
-  'PACKAGE_DETAILS',
-  'BOOKING',
-  'BOOKING_DETAILS',
-  'AGREEMENT',
-  'CONTRACT',
-];
+const NARROW_ROUTES = ['BOOKING', 'BOOKING_DETAILS', 'AGREEMENT', 'CONTRACT'];
+
+const CATALOG_ROUTES = ['PACKAGES', 'PACKAGE_DETAILS', 'BOOKING', 'ADMIN_DASHBOARD', 'STAFF_DASHBOARD'];
+const BOOKING_ROUTES = ['MY_BOOKINGS', 'MY_BOOKING_DETAIL', 'ADMIN_DASHBOARD', 'STAFF_DASHBOARD'];
 
 export default function App() {
   const { isWide } = useResponsive();
@@ -39,6 +36,9 @@ export default function App() {
   const [user, setUser] = useState(null);
   const [navigationData, setNavigationData] = useState(null);
   const [bookings, setBookings] = useState([]);
+  const [packages, setPackages] = useState([]);
+  const [motifs, setMotifs] = useState([]);
+  const [changes, setChanges] = useState([]);
   const [checking, setChecking] = useState(true);
 
   const handleLogin = (u) => {
@@ -75,14 +75,26 @@ export default function App() {
     setBookings(list);
   };
 
-  // Refresh whenever a screen that shows bookings is opened
-  useEffect(() => {
-    if (
-      user &&
-      ['MY_BOOKINGS', 'MY_BOOKING_DETAIL', 'ADMIN_DASHBOARD', 'STAFF_DASHBOARD'].includes(route)
-    ) {
-      loadBookings();
+  const loadCatalog = async () => {
+    const [p, m] = await Promise.all([fetchPackages(), fetchMotifs()]);
+    if (p.error) console.warn('Could not load packages:', p.error.message);
+    else setPackages(p.packages);
+    if (m.error) console.warn('Could not load motifs:', m.error.message);
+    else setMotifs(m.motifs);
+
+    if (user && (user.role === 'Admin' || user.role === 'Staff')) {
+      const c = await fetchChanges();
+      if (c.error) console.warn('Could not load changes:', c.error.message);
+      else setChanges(c.changes);
     }
+  };
+
+  useEffect(() => {
+    if (user && BOOKING_ROUTES.includes(route)) loadBookings();
+  }, [user, route]);
+
+  useEffect(() => {
+    if (user && CATALOG_ROUTES.includes(route)) loadCatalog();
   }, [user, route]);
 
   const navigate = (screenName, data = null) => {
@@ -91,6 +103,9 @@ export default function App() {
       signOut();
       setUser(null);
       setBookings([]);
+      setPackages([]);
+      setMotifs([]);
+      setChanges([]);
     }
     setRoute(screenName);
     setNavigationData(data);
@@ -153,7 +168,7 @@ export default function App() {
         )}
 
         {route === 'PACKAGES' && user && (
-          <PackageCatalogScreen onNavigate={navigate} />
+          <PackageCatalogScreen packages={packages} onNavigate={navigate} />
         )}
 
         {route === 'PACKAGE_DETAILS' && navigationData && user && (
@@ -169,6 +184,7 @@ export default function App() {
           <BookingScreen
             data={navigationData}
             user={user}
+            motifs={motifs}
             onNavigate={navigate}
             onAddBooking={addBooking}
             onBack={() => navigate('PACKAGE_DETAILS', navigationData.package)}
@@ -206,8 +222,15 @@ export default function App() {
           <AdminDashboardScreen
             user={user}
             bookings={bookings}
+            packages={packages}
+            motifs={motifs}
+            changes={changes}
             onUpdateBooking={updateBooking}
-            onRefresh={loadBookings}
+            onRefresh={() => {
+              loadBookings();
+              loadCatalog();
+            }}
+            onReloadCatalog={loadCatalog}
             onNavigate={navigate}
           />
         )}
@@ -217,8 +240,15 @@ export default function App() {
           <StaffDashboardScreen
             user={user}
             bookings={bookings}
+            packages={packages}
+            motifs={motifs}
+            changes={changes}
             onUpdateBooking={updateBooking}
-            onRefresh={loadBookings}
+            onRefresh={() => {
+              loadBookings();
+              loadCatalog();
+            }}
+            onReloadCatalog={loadCatalog}
             onNavigate={navigate}
           />
         )}
