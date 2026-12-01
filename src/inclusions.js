@@ -3,59 +3,90 @@ export const FREEBIE_RULE =
 
 export const LED_UNIT = 'ft';
 
-// type: choice | qty | size | layers (anything else is a plain tick box)
-export const INCLUSION_CATALOG = [
-  { key: 'venue', label: 'Venue', type: 'choice', options: ['Small', 'Big'] },
-  { key: 'food', label: 'Food', type: 'qty', unit: 'pax' },
-  { key: 'church_design', label: 'Church Design' },
-  { key: 'ceiling_works', label: 'Ceiling Works' },
-  { key: 'tunnel_entrance', label: 'Tunnel Entrance' },
-  { key: 'vip_centerpiece', label: 'VIP Centerpiece' },
-  { key: 'vip_chairs', label: 'VIP Chairs', type: 'qty', unit: 'pax' },
-  { key: 'vip_table', label: 'Elegant Table for VIP' },
-  { key: 'make_up', label: 'Make Up', type: 'qty', unit: 'pax' },
-  { key: 'flower_girls', label: 'Flower Girls', type: 'qty', unit: 'pax' },
-  { key: 'gown_suit', label: 'Gown & Suit' },
-  { key: 'entourage_gowns', label: 'Entourage Gowns', type: 'qty', unit: 'pax' },
-  { key: 'entourage_suits', label: 'Entourage Suits', type: 'qty', unit: 'pax' },
-  { key: 'led_wall', label: 'LED Wall', type: 'size' },
-  { key: 'sounds_lights', label: 'Sounds and Lights' },
-  { key: 'dj', label: 'DJ' },
-  { key: 'low_lying_effect', label: 'Low-Lying Effect' },
-  { key: 'photobooth', label: 'Photobooth' },
-  { key: 'wedding_cake', label: 'Wedding Cake', type: 'layers' },
-  { key: 'bridal_car', label: 'Bridal Car' },
-  { key: 'photos_video', label: 'Photos and Video' },
-  { key: 'prenup', label: 'Prenup' },
-  { key: 'side_videos', label: 'Side Videos' },
-  { key: 'side_photos', label: 'Side Photos' },
-  { key: 'invitations', label: 'Wedding Invitations', type: 'qty', unit: 'pcs' },
-  { key: 'bouquets', label: 'Bouquets' },
-  { key: 'corsage', label: 'Corsage' },
-  { key: 'coordinators', label: 'Coordinators (during the event)' },
-  { key: 'van', label: 'Van', type: 'qty', unit: 'van(s)' },
-  { key: 'dance_floor', label: 'Dance Floor' },
-  { key: 'full_coordination', label: 'Full Coordination' },
-  { key: 'prenup_makeup', label: 'Make up during Prenup' },
-  { key: 'pica_pica', label: 'Pica-Pica per table' },
-  { key: 'robes', label: 'Robes' },
+export const TYPE_LABELS = {
+  tick: 'Tick box',
+  qty: 'Number (pax, pcs, ...)',
+  choice: 'Choice (pick one)',
+  size: 'Size (width × height)',
+  layers: 'Layers',
+};
+
+const I = (key, label, type = 'tick', extra = {}) => ({ key, label, type, unit: '', options: [], ...extra });
+
+// Used until the list loads from the database (and as a fallback)
+export const DEFAULT_CATALOG = [
+  I('venue', 'Venue', 'choice', { options: ['Small', 'Big'] }),
+  I('food', 'Food', 'qty', { unit: 'pax' }),
+  I('church_design', 'Church Design'),
+  I('ceiling_works', 'Ceiling Works'),
+  I('tunnel_entrance', 'Tunnel Entrance'),
+  I('vip_centerpiece', 'VIP Centerpiece'),
+  I('vip_chairs', 'VIP Chairs', 'qty', { unit: 'pax' }),
+  I('vip_table', 'Elegant Table for VIP'),
+  I('make_up', 'Make Up', 'qty', { unit: 'pax' }),
+  I('flower_girls', 'Flower Girls', 'qty', { unit: 'pax' }),
+  I('gown_suit', 'Gown & Suit'),
+  I('entourage_gowns', 'Entourage Gowns', 'qty', { unit: 'pax' }),
+  I('entourage_suits', 'Entourage Suits', 'qty', { unit: 'pax' }),
+  I('led_wall', 'LED Wall', 'size'),
+  I('sounds_lights', 'Sounds and Lights'),
+  I('dj', 'DJ'),
+  I('emcee', 'Emcee'),
+  I('low_lying_effect', 'Low-Lying Effect'),
+  I('photobooth', 'Photobooth'),
+  I('wedding_cake', 'Wedding Cake', 'layers'),
+  I('bridal_car', 'Bridal Car'),
+  I('photos_video', 'Photos and Video'),
+  I('prenup', 'Prenup'),
+  I('side_videos', 'Side Videos'),
+  I('side_photos', 'Side Photos'),
+  I('sde_video', 'SDE Video'),
+  I('sde_photos', 'SDE Photos'),
+  I('invitations', 'Wedding Invitations', 'qty', { unit: 'pcs' }),
+  I('bouquets', 'Bouquets'),
+  I('corsage', 'Corsage'),
+  I('coordinators', 'Coordinators (during the event)'),
+  I('van', 'Van', 'qty', { unit: 'van(s)' }),
+  I('dance_floor', 'Dance Floor'),
+  I('full_coordination', 'Full Coordination'),
+  I('prenup_makeup', 'Make up during Prenup'),
+  I('pica_pica', 'Pica-Pica per table'),
+  I('robes', 'Robes'),
 ];
+
+let CATALOG = DEFAULT_CATALOG;
+
+// Called by the app whenever the list is loaded from the database
+export function setInclusionCatalog(items) {
+  CATALOG = items && items.length ? items : DEFAULT_CATALOG;
+}
+
+export function getInclusionCatalog() {
+  return CATALOG;
+}
 
 // Short text for an item's value, e.g. "150 pax", "Big", "12 × 8 ft", "3 layers"
 export function detail(def, v) {
   if (!v) return '';
   if (def.type === 'choice') return v.choice || '';
-  if (def.type === 'qty') return v.qty ? `${v.qty} ${def.unit}` : '';
+  if (def.type === 'qty') return v.qty ? `${v.qty}${def.unit ? ` ${def.unit}` : ''}` : '';
   if (def.type === 'size') return v.width && v.height ? `${v.width} × ${v.height} ${LED_UNIT}` : '';
   if (def.type === 'layers') return v.layers ? `${v.layers} layer${Number(v.layers) === 1 ? '' : 's'}` : '';
   return '';
+}
+
+// How many of an item the package gives (used for flower girls)
+export function qtyOf(stored, key) {
+  const v = stored && stored[key];
+  if (!v || (v.status !== 'included' && v.status !== 'freebie')) return 0;
+  return Math.max(0, Math.floor(Number(v.qty) || 0));
 }
 
 // Saved data -> editable form (all values as text)
 export function toFormInclusions(stored) {
   const src = stored || {};
   const out = {};
-  INCLUSION_CATALOG.forEach((def) => {
+  CATALOG.forEach((def) => {
     const s = src[def.key];
     out[def.key] = {
       status: s && (s.status === 'included' || s.status === 'freebie') ? s.status : 'none',
@@ -70,7 +101,7 @@ export function toFormInclusions(stored) {
 }
 
 export function validateInclusions(form) {
-  for (const def of INCLUSION_CATALOG) {
+  for (const def of CATALOG) {
     const v = form[def.key];
     if (!v || v.status === 'none') continue;
     if (def.type === 'choice' && !v.choice) {
@@ -96,7 +127,7 @@ export function validateInclusions(form) {
 // Editable form -> data to save (only ticked or freebie items)
 export function normalizeInclusions(form) {
   const out = {};
-  INCLUSION_CATALOG.forEach((def) => {
+  CATALOG.forEach((def) => {
     const v = form[def.key];
     if (!v || v.status === 'none') return;
     const item = { status: v.status };
@@ -116,7 +147,7 @@ export function listInclusions(stored) {
   const src = stored || {};
   const included = [];
   const freebies = [];
-  INCLUSION_CATALOG.forEach((def) => {
+  CATALOG.forEach((def) => {
     const v = src[def.key];
     if (!v) return;
     const row = { key: def.key, label: def.label, detail: detail(def, v) };
@@ -131,7 +162,7 @@ export function diffInclusions(oldMap, newMap) {
   const a = oldMap || {};
   const b = newMap || {};
   const out = [];
-  INCLUSION_CATALOG.forEach((def) => {
+  CATALOG.forEach((def) => {
     const x = a[def.key];
     const y = b[def.key];
     const sx = x ? x.status : 'none';

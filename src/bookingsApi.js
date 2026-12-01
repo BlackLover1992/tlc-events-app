@@ -8,6 +8,7 @@ const fromRow = (r) => ({
   packageName: r.package_name,
   packageId: r.package_id,
   snapshot: r.package_snapshot || {},
+  partySnapshot: r.party_snapshot || null,
   freebiesEligible: r.freebies_eligible !== false,
   motifName: r.motif_name,
   eventDate: r.event_date,
@@ -35,7 +36,7 @@ export async function createBooking(b) {
   const authUser = sessionData?.session?.user;
   if (!authUser) return { error: { message: 'You are not logged in.' } };
 
-  // The price, package name and inclusions are filled in by the database from the package
+  // The price, package name, inclusions and party sizes are filled in by the database
   const { data, error } = await supabase
     .from('bookings')
     .insert({

@@ -9,6 +9,7 @@ const pkgFromRow = (r) => ({
   guestCapacity: r.guest_capacity,
   description: r.description || '',
   inclusions: r.inclusions || {},
+  party: r.party || {},
   isActive: r.is_active,
 });
 
@@ -18,6 +19,27 @@ const motifFromRow = (r) => ({
   color: r.color,
   available: r.available,
   reservedDates: Array.isArray(r.reserved_dates) ? r.reserved_dates : [],
+});
+
+const categoryFromRow = (r) => ({
+  id: r.id,
+  name: r.name,
+  icon: r.icon || '🎉',
+  description: r.description || '',
+  partyTemplate: r.party_template || 'general',
+  isActive: r.is_active,
+  sortOrder: r.sort_order || 0,
+});
+
+const itemFromRow = (r) => ({
+  id: r.id,
+  key: r.key,
+  label: r.label,
+  type: r.type || 'tick',
+  unit: r.unit || '',
+  options: Array.isArray(r.options) ? r.options : [],
+  active: r.is_active,
+  sortOrder: r.sort_order || 0,
 });
 
 const changeFromRow = (r) => ({
@@ -46,6 +68,26 @@ export async function fetchMotifs() {
   return { motifs: data.map(motifFromRow) };
 }
 
+export async function fetchCategories() {
+  const { data, error } = await supabase
+    .from('categories')
+    .select('*')
+    .order('sort_order', { ascending: true })
+    .order('created_at', { ascending: true });
+  if (error) return { error, categories: [] };
+  return { categories: data.map(categoryFromRow) };
+}
+
+export async function fetchInclusionItems() {
+  const { data, error } = await supabase
+    .from('inclusion_items')
+    .select('*')
+    .order('sort_order', { ascending: true })
+    .order('id', { ascending: true });
+  if (error) return { error, items: [] };
+  return { items: data.map(itemFromRow) };
+}
+
 export async function fetchChanges() {
   const { data, error } = await supabase
     .from('content_changes')
@@ -68,6 +110,8 @@ export async function savePackageDirect(p, id) {
     inclusions: p.inclusions,
     updated_at: new Date().toISOString(),
   };
+  // Older pending proposals have no party sizes: leave the saved ones alone
+  if (p.party) row.party = p.party;
   const query = id
     ? supabase.from('packages').update(row).eq('id', id)
     : supabase.from('packages').insert({ ...row, is_active: true });
@@ -100,6 +144,73 @@ export async function saveMotifDirect(m, id) {
   const { data, error } = await query.select().single();
   if (error) return { error };
   return { motif: motifFromRow(data) };
+}
+
+// ----- Admin only: categories -----
+export async function saveCategory(c, id) {
+  const row = {
+    name: c.name,
+    icon: c.icon,
+    description: c.description,
+    party_template: c.partyTemplate,
+  };
+  const query = id
+    ? supabase.from('categories').update(row).eq('id', id)
+    : supabase.from('categories').insert({ ...row, id: c.newId, sort_order: c.sortOrder });
+  const { data, error } = await query.select().single();
+  if (error) return { error };
+
+  // Keep the category name on its packages in step with a rename
+  if (id) {
+    const { error: syncError } = await supabase
+      .from('packages')
+      .update({ category_name: c.name })
+      .eq('category_id', id);
+    if (syncError) return { error: syncError };
+  }
+  return { category: categoryFromRow(data) };
+}
+
+export async function setCategoryActive(id, isActive) {
+  const { data, error } = await supabase
+    .from('categories')
+    .update({ is_active: isActive })
+    .eq('id', id)
+    .select()
+    .single();
+  if (error) return { error };
+  return { category: categoryFromRow(data) };
+}
+
+// ----- Admin only: inclusion items -----
+export async function saveInclusionItem(item, id) {
+  const query = id
+    ? supabase
+        .from('inclusion_items')
+        .update({ label: item.label, unit: item.unit || null, options: item.options })
+        .eq('id', id)
+    : supabase.from('inclusion_items').insert({
+        key: item.key,
+        label: item.label,
+        type: item.type,
+        unit: item.unit || null,
+        options: item.options,
+        sort_order: item.sortOrder,
+      });
+  const { data, error } = await query.select().single();
+  if (error) return { error };
+  return { item: itemFromRow(data) };
+}
+
+export async function setInclusionItemActive(id, isActive) {
+  const { data, error } = await supabase
+    .from('inclusion_items')
+    .update({ is_active: isActive })
+    .eq('id', id)
+    .select()
+    .single();
+  if (error) return { error };
+  return { item: itemFromRow(data) };
 }
 
 // ----- Staff: propose a change for the admin to approve -----

@@ -1,18 +1,20 @@
 import React, { useState } from 'react';
 import { StyleSheet, View, Text, TextInput, TouchableOpacity } from 'react-native';
 import { COLORS } from '../theme';
-import { EVENT_CATEGORIES } from '../data';
 import { showAlert } from '../notify';
 import { useResponsive, colWidth } from '../useResponsive';
+import { useCatalog } from '../CatalogContext';
 import InclusionsEditor from './InclusionsEditor';
 import {
   FREEBIE_RULE,
+  TYPE_LABELS,
   toFormInclusions,
   normalizeInclusions,
   validateInclusions,
   listInclusions,
   diffInclusions,
 } from '../inclusions';
+import { TEMPLATES, TEMPLATE_KEYS, defaultCounts, diffParty } from '../partyRules';
 import {
   savePackageDirect,
   setPackageActive,
@@ -21,6 +23,10 @@ import {
   approveChange,
   rejectChange,
   withdrawChange,
+  saveCategory,
+  setCategoryActive,
+  saveInclusionItem,
+  setInclusionItemActive,
 } from '../catalogApi';
 
 const PH = '#C4C4C4';
@@ -28,17 +34,40 @@ const SWATCHES = ['#E8A1BB', '#F6DCE6', '#FFFFFF', '#49323D', '#C69A78', '#AD527
 const peso = (n) => `₱${Number(n).toLocaleString()}`;
 const when = (iso) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 const validIso = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(new Date(`${s}T00:00:00`).getTime());
+const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'item';
+
+const partyToForm = (counts) => {
+  const out = {};
+  Object.keys(counts).forEach((k) => {
+    out[k] = String(counts[k]);
+  });
+  return out;
+};
+
+const partyFromForm = (tpl, form) => {
+  const out = {};
+  (TEMPLATES[tpl] || TEMPLATES.general).counters.forEach((c) => {
+    out[c.key] = Math.max(0, parseInt(form[c.key], 10) || 0);
+  });
+  return out;
+};
 
 export default function CatalogManager({ role, user, packages, motifs, changes = [], onReload, initialTab = 'PACKAGES' }) {
   const isAdmin = role === 'Admin';
   const { isDesktop } = useResponsive();
   const width = colWidth(isDesktop ? 2 : 1);
+  const { categories, inclusionItems } = useCatalog();
 
   const [tab, setTab] = useState(initialTab);
   const [pkgForm, setPkgForm] = useState(null);
   const [motifForm, setMotifForm] = useState(null);
+  const [catForm, setCatForm] = useState(null);
+  const [itemForm, setItemForm] = useState(null);
   const [busy, setBusy] = useState(false);
   const [notes, setNotes] = useState({});
+
+  const catById = (id) => categories.find((c) => c.id === id);
+  const tplOf = (id) => (catById(id) || {}).partyTemplate || 'general';
 
   const pending = changes.filter((c) => c.status === 'Pending');
   const pendingFor = (kind, id) => pending.filter((c) => c.kind === kind && c.targetId === id);
@@ -53,14 +82,20 @@ export default function CatalogManager({ role, user, packages, motifs, changes =
   // ---------------- Packages ----------------
   const startPkg = (p) => {
     if (!p) {
+      const first = categories.find((c) => c.isActive);
+      if (!first) {
+        showAlert('Add a category first', 'There is no active category yet. An admin can add one under Categories.');
+        return;
+      }
       setPkgForm({
         id: null,
-        categoryId: EVENT_CATEGORIES[0].id,
+        categoryId: first.id,
         name: '',
         price: '',
         guestCapacity: '',
         description: '',
         inclusions: toFormInclusions({}),
+        party: partyToForm(defaultCounts(first.partyTemplate)),
         replaceId: null,
         fromPending: false,
       });
@@ -76,12 +111,44 @@ export default function CatalogManager({ role, user, packages, motifs, changes =
       guestCapacity: src.guestCapacity == null ? '' : String(src.guestCapacity),
       description: src.description || '',
       inclusions: toFormInclusions(src.inclusions),
+      party: partyToForm({ ...defaultCounts(tplOf(src.categoryId)), ...(src.party || {}) }),
       replaceId: mine ? mine.id : null,
       fromPending: !!mine,
     });
   };
 
   const setPkg = (patch) => setPkgForm((f) => ({ ...f, ...patch }));
+
+  const pickCategory = (c) =>
+    setPkgForm((f) => ({
+      ...f,
+      categoryId: c.id,
+      // New role counters only when the template actually changes
+      party: tplOf(f.categoryId) === c.partyTemplate ? f.party : partyToForm(defaultCounts(c.partyTemplate)),
+    }));
+
+  // Food follows the guest capacity until someone types a different number
+  const onCapacity = (text) => {
+    const cap = text.replace(/\D/g, '');
+    setPkgForm((f) => {
+      const next = { ...f, guestCapacity: cap };
+      const food = f.inclusions.food;
+      if (food && food.status !== 'none' && (food.qty === '' || food.qty === f.guestCapacity)) {
+        next.inclusions = { ...f.inclusions, food: { ...food, qty: cap } };
+      }
+      return next;
+    });
+  };
+
+  const onInclusions = (inc) =>
+    setPkgForm((f) => {
+      const was = f.inclusions.food;
+      const now = inc.food;
+      if (now && now.status !== 'none' && (!was || was.status === 'none') && now.qty === '' && f.guestCapacity) {
+        return { ...f, inclusions: { ...inc, food: { ...now, qty: f.guestCapacity } } };
+      }
+      return { ...f, inclusions: inc };
+    });
 
   const savePkg = async () => {
     if (busy) return;
@@ -91,10 +158,16 @@ export default function CatalogManager({ role, user, packages, motifs, changes =
     if (f.guestCapacity !== '' && (!Number.isInteger(Number(f.guestCapacity)) || Number(f.guestCapacity) < 1)) {
       return showAlert('Check the form', 'Guest capacity must be a whole number.');
     }
-    const problem = validateInclusions(f.inclusions);
+    const cat = catById(f.categoryId);
+    if (!cat) return showAlert('Check the form', 'Please choose a category.');
+
+    let inc = f.inclusions;
+    if (inc.food && inc.food.status !== 'none' && inc.food.qty === '' && f.guestCapacity) {
+      inc = { ...inc, food: { ...inc.food, qty: f.guestCapacity } };
+    }
+    const problem = validateInclusions(inc);
     if (problem) return showAlert('Check the inclusions', problem);
 
-    const cat = EVENT_CATEGORIES.find((c) => c.id === f.categoryId) || EVENT_CATEGORIES[0];
     const proposed = {
       categoryId: cat.id,
       categoryName: cat.name,
@@ -102,7 +175,8 @@ export default function CatalogManager({ role, user, packages, motifs, changes =
       price: Number(f.price),
       guestCapacity: f.guestCapacity === '' ? null : Number(f.guestCapacity),
       description: f.description.trim(),
-      inclusions: normalizeInclusions(f.inclusions),
+      inclusions: normalizeInclusions(inc),
+      party: partyFromForm(cat.partyTemplate, f.party),
     };
 
     setBusy(true);
@@ -182,6 +256,99 @@ export default function CatalogManager({ role, user, packages, motifs, changes =
     );
   };
 
+  // ---------------- Categories (admin) ----------------
+  const startCat = (c) =>
+    setCatForm(
+      c
+        ? { id: c.id, name: c.name, icon: c.icon, description: c.description, template: c.partyTemplate }
+        : { id: null, name: '', icon: '🎉', description: '', template: 'general' }
+    );
+
+  const saveCat = async () => {
+    if (busy) return;
+    const f = catForm;
+    if (!f.name.trim()) return showAlert('Check the form', 'Please enter the category name.');
+    const nextOrder = categories.reduce((m, c) => Math.max(m, c.sortOrder), 0) + 10;
+    setBusy(true);
+    const { error } = await saveCategory(
+      {
+        name: f.name.trim(),
+        icon: f.icon.trim() || '🎉',
+        description: f.description.trim(),
+        partyTemplate: f.template,
+        sortOrder: nextOrder,
+        newId: `CAT${Date.now().toString(36).toUpperCase()}`,
+      },
+      f.id
+    );
+    setBusy(false);
+    if (error) return showAlert('Could not save', error.message || 'Please try again.');
+    setCatForm(null);
+    await done('Saved', 'The category is updated.');
+  };
+
+  const toggleCat = async (c) => {
+    if (busy) return;
+    setBusy(true);
+    const { error } = await setCategoryActive(c.id, !c.isActive);
+    setBusy(false);
+    if (error) return showAlert('Update failed', 'Please try again.');
+    await done(c.isActive ? 'Hidden' : 'Visible', c.isActive ? `${c.name} is hidden from clients.` : `${c.name} is visible to clients.`);
+  };
+
+  // ---------------- Inclusion items (admin) ----------------
+  const startItem = (it) =>
+    setItemForm(
+      it
+        ? { id: it.id, key: it.key, label: it.label, type: it.type, unit: it.unit, optionsText: it.options.join(', ') }
+        : { id: null, key: '', label: '', type: 'tick', unit: '', optionsText: '' }
+    );
+
+  const saveItem = async () => {
+    if (busy) return;
+    const f = itemForm;
+    if (!f.label.trim()) return showAlert('Check the form', 'Please enter the item name.');
+
+    let options = [];
+    if (f.type === 'choice') {
+      options = f.optionsText.split(',').map((s) => s.trim()).filter(Boolean);
+      options = options.filter((o, i) => options.indexOf(o) === i);
+      if (options.length < 2) return showAlert('Check the form', 'A choice needs at least two options, separated by commas.');
+    }
+    const nextOrder = inclusionItems.reduce((m, i) => Math.max(m, i.sortOrder), 0) + 10;
+
+    setBusy(true);
+    const { error } = await saveInclusionItem(
+      {
+        key: f.id ? f.key : `${slug(f.label)}_${Date.now().toString(36)}`,
+        label: f.label.trim(),
+        type: f.type,
+        unit: f.type === 'qty' ? f.unit.trim() || 'pcs' : '',
+        options,
+        sortOrder: nextOrder,
+      },
+      f.id
+    );
+    setBusy(false);
+    if (error) return showAlert('Could not save', error.message || 'Please try again.');
+    setItemForm(null);
+    await done('Saved', 'The inclusion item is updated. It now shows in the package editor.');
+  };
+
+  const toggleItem = async (it) => {
+    if (busy) return;
+    setBusy(true);
+    const { error } = await setInclusionItemActive(it.id, !it.active);
+    setBusy(false);
+    if (error) return showAlert('Update failed', 'Please try again.');
+    await done(
+      it.active ? 'Hidden' : 'Visible',
+      it.active
+        ? `${it.label} no longer shows for new packages. Packages that already use it keep it.`
+        : `${it.label} shows in the package editor again.`
+    );
+  };
+
   // ---------------- Approvals ----------------
   const changeTitle = (c) => {
     if (c.kind === 'package') {
@@ -211,6 +378,7 @@ export default function CatalogManager({ role, user, packages, motifs, changes =
       }
       if ((cur.description || '') !== (p.description || '')) lines.push('Description changed');
       lines.push(...diffInclusions(cur.inclusions, p.inclusions));
+      if (p.party) lines.push(...diffParty(cur.party, p.party, tplOf(p.categoryId)));
     } else {
       const cur = motifs.find((x) => x.id === c.targetId);
       const dates = (p.reservedDates || []).join(', ') || 'none';
@@ -273,14 +441,21 @@ export default function CatalogManager({ role, user, packages, motifs, changes =
   const pendingCount = pending.length;
   const reviewed = changes.filter((c) => c.status !== 'Pending').slice(0, 8);
 
+  const tabs = [
+    ['PACKAGES', 'Packages'],
+    ['MOTIFS', 'Motifs'],
+    ...(isAdmin ? [['CATEGORIES', 'Categories'], ['ITEMS', 'Inclusion Items']] : []),
+    ['APPROVALS', `${isAdmin ? 'Approvals' : 'My Submissions'}${pendingCount ? ` (${pendingCount})` : ''}`],
+  ];
+
+  const form = pkgForm;
+  const formTpl = form ? tplOf(form.categoryId) : 'general';
+  const formCats = form ? categories.filter((c) => c.isActive || c.id === form.categoryId) : [];
+
   return (
     <View>
       <View style={styles.tabs}>
-        {[
-          ['PACKAGES', 'Packages'],
-          ['MOTIFS', 'Motifs'],
-          ['APPROVALS', `${isAdmin ? 'Approvals' : 'My Submissions'}${pendingCount ? ` (${pendingCount})` : ''}`],
-        ].map(([key, label]) => (
+        {tabs.map(([key, label]) => (
           <TouchableOpacity key={key} style={[styles.tab, tab === key && styles.tabActive]} onPress={() => setTab(key)}>
             <Text style={[styles.tabText, tab === key && styles.tabTextActive]}>{label}</Text>
           </TouchableOpacity>
@@ -294,7 +469,7 @@ export default function CatalogManager({ role, user, packages, motifs, changes =
       )}
 
       {/* ---------- PACKAGES ---------- */}
-      {tab === 'PACKAGES' && !pkgForm && (
+      {tab === 'PACKAGES' && !form && (
         <View>
           <TouchableOpacity style={styles.addBtn} onPress={() => startPkg(null)}>
             <Text style={styles.addBtnText}>+ New Package</Text>
@@ -332,50 +507,51 @@ export default function CatalogManager({ role, user, packages, motifs, changes =
         </View>
       )}
 
-      {tab === 'PACKAGES' && pkgForm && (
+      {tab === 'PACKAGES' && form && (
         <View style={styles.formCard}>
-          <Text style={styles.formTitle}>{pkgForm.id ? 'Edit Package' : 'New Package'}</Text>
-          {pkgForm.fromPending ? (
+          <Text style={styles.formTitle}>{form.id ? 'Edit Package' : 'New Package'}</Text>
+          {form.fromPending ? (
             <Text style={styles.noteBox}>You are continuing your pending submission. Submitting again replaces it.</Text>
           ) : null}
 
           <Text style={styles.label}>Category</Text>
           <View style={styles.chipRow}>
-            {EVENT_CATEGORIES.map((c) => (
+            {formCats.map((c) => (
               <TouchableOpacity
                 key={c.id}
-                style={[styles.chip, pkgForm.categoryId === c.id && styles.chipActive]}
-                onPress={() => setPkg({ categoryId: c.id })}
+                style={[styles.chip, form.categoryId === c.id && styles.chipActive]}
+                onPress={() => pickCategory(c)}
               >
-                <Text style={[styles.chipText, pkgForm.categoryId === c.id && styles.chipTextActive]}>
+                <Text style={[styles.chipText, form.categoryId === c.id && styles.chipTextActive]}>
                   {c.icon} {c.name}
                 </Text>
               </TouchableOpacity>
             ))}
           </View>
 
-          <Text style={styles.label}>Package name</Text>
-          <TextInput style={styles.input} value={pkgForm.name} onChangeText={(t) => setPkg({ name: t })} placeholder="Enter the package name" placeholderTextColor={PH} />
-
-          <View style={styles.twoCol}>
-            <View style={{ flex: 1 }}>
+          <View style={styles.fieldRow}>
+            <View style={[styles.field, { flexBasis: 220 }]}>
+              <Text style={styles.label}>Package name</Text>
+              <TextInput style={styles.input} value={form.name} onChangeText={(t) => setPkg({ name: t })} placeholder="Enter the package name" placeholderTextColor={PH} />
+            </View>
+            <View style={styles.field}>
               <Text style={styles.label}>Price (₱)</Text>
               <TextInput
                 style={styles.input}
                 keyboardType="numeric"
-                value={pkgForm.price}
+                value={form.price}
                 onChangeText={(t) => setPkg({ price: t.replace(/[^0-9.]/g, '') })}
                 placeholder="0"
                 placeholderTextColor={PH}
               />
             </View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.label}>Guest capacity</Text>
+            <View style={styles.field}>
+              <Text style={styles.label}>Guests / pax</Text>
               <TextInput
                 style={styles.input}
                 keyboardType="number-pad"
-                value={pkgForm.guestCapacity}
-                onChangeText={(t) => setPkg({ guestCapacity: t.replace(/\D/g, '') })}
+                value={form.guestCapacity}
+                onChangeText={onCapacity}
                 placeholder="Optional"
                 placeholderTextColor={PH}
               />
@@ -384,17 +560,41 @@ export default function CatalogManager({ role, user, packages, motifs, changes =
 
           <Text style={styles.label}>Description</Text>
           <TextInput
-            style={[styles.input, { height: 90, textAlignVertical: 'top' }]}
+            style={[styles.input, { height: 60, textAlignVertical: 'top' }]}
             multiline
-            value={pkgForm.description}
+            value={form.description}
             onChangeText={(t) => setPkg({ description: t })}
             placeholder="Short description shown to clients"
             placeholderTextColor={PH}
           />
 
+          <Text style={styles.label}>Party size ({TEMPLATES[formTpl].label} template)</Text>
+          <Text style={styles.hint}>
+            {formTpl === 'wedding'
+              ? 'Used for the sizing tabs. Flower Girls come from the Flower Girls inclusion below. Sponsors are not part of a package unless you enter a number (0 = not included).'
+              : 'Used for the sizing tabs when the client lists their party.'}
+          </Text>
+          <View style={styles.counterRow}>
+            {TEMPLATES[formTpl].counters.map((c) => (
+              <View key={c.key} style={styles.counter}>
+                <Text style={styles.counterLabel}>{c.label}</Text>
+                <TextInput
+                  style={styles.counterInput}
+                  keyboardType="number-pad"
+                  value={form.party[c.key] ?? ''}
+                  onChangeText={(t) => setPkg({ party: { ...form.party, [c.key]: t.replace(/\D/g, '') } })}
+                  placeholder="0"
+                  placeholderTextColor={PH}
+                />
+              </View>
+            ))}
+          </View>
+
           <Text style={styles.label}>Inclusions</Text>
-          <Text style={styles.ruleBox}>{FREEBIE_RULE}</Text>
-          <InclusionsEditor value={pkgForm.inclusions} onChange={(inc) => setPkg({ inclusions: inc })} />
+          <Text style={styles.ruleBox}>
+            {FREEBIE_RULE} Food fills in from the guest count and keeps following it until you type a different number.
+          </Text>
+          <InclusionsEditor value={form.inclusions} onChange={onInclusions} />
 
           <View style={styles.actionRow}>
             <TouchableOpacity style={[styles.btn, busy && styles.dim]} disabled={busy} onPress={savePkg}>
@@ -516,6 +716,210 @@ export default function CatalogManager({ role, user, packages, motifs, changes =
         </View>
       )}
 
+      {/* ---------- CATEGORIES (admin) ---------- */}
+      {tab === 'CATEGORIES' && isAdmin && !catForm && (
+        <View>
+          <TouchableOpacity style={styles.addBtn} onPress={() => startCat(null)}>
+            <Text style={styles.addBtnText}>+ New Category</Text>
+          </TouchableOpacity>
+          {categories.length === 0 ? (
+            <Text style={styles.meta}>No categories loaded yet. Make sure the SQL from the update was run, then tap Refresh.</Text>
+          ) : null}
+          <View style={styles.grid}>
+            {categories.map((c) => {
+              const count = packages.filter((p) => p.categoryId === c.id).length;
+              return (
+                <View key={c.id} style={[styles.card, { width }]}>
+                  <View style={styles.row}>
+                    <Text style={styles.cardTitle}>{c.icon} {c.name}</Text>
+                    {!c.isActive ? <Text style={styles.hiddenTag}>Hidden</Text> : null}
+                  </View>
+                  {c.description ? <Text style={styles.meta}>{c.description}</Text> : null}
+                  <Text style={styles.meta}>
+                    {count} package{count === 1 ? '' : 's'} · Sizing template: {TEMPLATES[c.partyTemplate].label}
+                  </Text>
+                  <View style={styles.actionRow}>
+                    <TouchableOpacity style={styles.btn} onPress={() => startCat(c)}>
+                      <Text style={styles.btnText}>Edit</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity style={[styles.btnAlt, busy && styles.dim]} disabled={busy} onPress={() => toggleCat(c)}>
+                      <Text style={styles.btnAltText}>{c.isActive ? 'Hide from clients' : 'Show to clients'}</Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              );
+            })}
+          </View>
+        </View>
+      )}
+
+      {tab === 'CATEGORIES' && isAdmin && catForm && (
+        <View style={styles.formCard}>
+          <Text style={styles.formTitle}>{catForm.id ? 'Edit Category' : 'New Category'}</Text>
+
+          <View style={styles.fieldRow}>
+            <View style={[styles.field, { flexBasis: 220 }]}>
+              <Text style={styles.label}>Category name</Text>
+              <TextInput
+                style={styles.input}
+                value={catForm.name}
+                onChangeText={(t) => setCatForm({ ...catForm, name: t })}
+                placeholder="e.g. Corporate Packages"
+                placeholderTextColor={PH}
+              />
+            </View>
+            <View style={[styles.field, { flexBasis: 90, flexGrow: 0 }]}>
+              <Text style={styles.label}>Icon</Text>
+              <TextInput
+                style={styles.input}
+                value={catForm.icon}
+                onChangeText={(t) => setCatForm({ ...catForm, icon: t })}
+                placeholder="🎉"
+                placeholderTextColor={PH}
+              />
+            </View>
+          </View>
+
+          <Text style={styles.label}>Description</Text>
+          <TextInput
+            style={styles.input}
+            value={catForm.description}
+            onChangeText={(t) => setCatForm({ ...catForm, description: t })}
+            placeholder="Short description"
+            placeholderTextColor={PH}
+          />
+
+          <Text style={styles.label}>Sizing template</Text>
+          <Text style={styles.hint}>Decides which roles the client sees under Sizing & Measurements for packages in this category.</Text>
+          <View style={styles.chipRow}>
+            {TEMPLATE_KEYS.map((k) => (
+              <TouchableOpacity
+                key={k}
+                style={[styles.chip, catForm.template === k && styles.chipActive]}
+                onPress={() => setCatForm({ ...catForm, template: k })}
+              >
+                <Text style={[styles.chipText, catForm.template === k && styles.chipTextActive]}>{TEMPLATES[k].label}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+          <Text style={styles.meta}>{TEMPLATES[catForm.template].note}</Text>
+
+          <View style={styles.actionRow}>
+            <TouchableOpacity style={[styles.btn, busy && styles.dim]} disabled={busy} onPress={saveCat}>
+              <Text style={styles.btnText}>{busy ? 'Saving...' : 'Save'}</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.btnAlt} onPress={() => setCatForm(null)}>
+              <Text style={styles.btnAltText}>Cancel</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      )}
+
+      {/* ---------- INCLUSION ITEMS (admin) ---------- */}
+      {tab === 'ITEMS' && isAdmin && !itemForm && (
+        <View>
+          <TouchableOpacity style={styles.addBtn} onPress={() => startItem(null)}>
+            <Text style={styles.addBtnText}>+ New Inclusion Item</Text>
+          </TouchableOpacity>
+          <Text style={styles.hint}>
+            These are the tick boxes in the package editor. Hiding an item removes it for new packages, while packages that already use it keep it.
+          </Text>
+          {inclusionItems.length === 0 ? (
+            <Text style={styles.meta}>No items loaded yet. Make sure the SQL from the update was run, then tap Refresh.</Text>
+          ) : null}
+          <View style={styles.grid}>
+            {inclusionItems.map((it) => (
+              <View key={it.id} style={[styles.itemRow, { width }]}>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.itemName, !it.active && styles.itemHidden]}>{it.label}</Text>
+                  <Text style={styles.itemMeta}>
+                    {TYPE_LABELS[it.type]}
+                    {it.type === 'qty' && it.unit ? ` · ${it.unit}` : ''}
+                    {it.type === 'choice' ? ` · ${it.options.join(' / ')}` : ''}
+                    {!it.active ? ' · Hidden' : ''}
+                  </Text>
+                </View>
+                <TouchableOpacity onPress={() => startItem(it)}>
+                  <Text style={styles.link}>Edit</Text>
+                </TouchableOpacity>
+                <TouchableOpacity disabled={busy} onPress={() => toggleItem(it)}>
+                  <Text style={[styles.link, styles.linkMuted]}>{it.active ? 'Hide' : 'Show'}</Text>
+                </TouchableOpacity>
+              </View>
+            ))}
+          </View>
+        </View>
+      )}
+
+      {tab === 'ITEMS' && isAdmin && itemForm && (
+        <View style={styles.formCard}>
+          <Text style={styles.formTitle}>{itemForm.id ? 'Edit Inclusion Item' : 'New Inclusion Item'}</Text>
+
+          <Text style={styles.label}>Item name</Text>
+          <TextInput
+            style={styles.input}
+            value={itemForm.label}
+            onChangeText={(t) => setItemForm({ ...itemForm, label: t })}
+            placeholder="e.g. Drone Shots"
+            placeholderTextColor={PH}
+          />
+
+          {!itemForm.id ? (
+            <View>
+              <Text style={styles.label}>What does it need?</Text>
+              <View style={styles.chipRow}>
+                {Object.keys(TYPE_LABELS).map((k) => (
+                  <TouchableOpacity
+                    key={k}
+                    style={[styles.chip, itemForm.type === k && styles.chipActive]}
+                    onPress={() => setItemForm({ ...itemForm, type: k })}
+                  >
+                    <Text style={[styles.chipText, itemForm.type === k && styles.chipTextActive]}>{TYPE_LABELS[k]}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            </View>
+          ) : (
+            <Text style={styles.meta}>Type: {TYPE_LABELS[itemForm.type]} (cannot be changed after it is created)</Text>
+          )}
+
+          {itemForm.type === 'qty' && (
+            <View>
+              <Text style={styles.label}>Unit</Text>
+              <TextInput
+                style={styles.input}
+                value={itemForm.unit}
+                onChangeText={(t) => setItemForm({ ...itemForm, unit: t })}
+                placeholder="pax, pcs, units..."
+                placeholderTextColor={PH}
+              />
+            </View>
+          )}
+
+          {itemForm.type === 'choice' && (
+            <View>
+              <Text style={styles.label}>Options (separate with commas)</Text>
+              <TextInput
+                style={styles.input}
+                value={itemForm.optionsText}
+                onChangeText={(t) => setItemForm({ ...itemForm, optionsText: t })}
+                placeholder="Small, Big"
+                placeholderTextColor={PH}
+              />
+            </View>
+          )}
+
+          <View style={styles.actionRow}>
+            <TouchableOpacity style={[styles.btn, busy && styles.dim]} disabled={busy} onPress={saveItem}>
+              <Text style={styles.btnText}>{busy ? 'Saving...' : 'Save'}</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.btnAlt} onPress={() => setItemForm(null)}>
+              <Text style={styles.btnAltText}>Cancel</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      )}
+
       {/* ---------- APPROVALS / MY SUBMISSIONS ---------- */}
       {tab === 'APPROVALS' && (
         <View>
@@ -529,7 +933,7 @@ export default function CatalogManager({ role, user, packages, motifs, changes =
                     c,
                     <View>
                       <TextInput
-                        style={[styles.input, { marginTop: 10 }]}
+                        style={[styles.input, { marginTop: 8 }]}
                         value={notes[c.id] || ''}
                         onChangeText={(t) => setNotes((n) => ({ ...n, [c.id]: t }))}
                         placeholder="Reason if you reject (optional)"
@@ -578,52 +982,67 @@ export default function CatalogManager({ role, user, packages, motifs, changes =
 }
 
 const styles = StyleSheet.create({
-  tabs: { flexDirection: 'row', backgroundColor: COLORS.soft, borderRadius: 12, padding: 4, marginBottom: 14, alignSelf: 'flex-start', flexWrap: 'wrap' },
-  tab: { paddingVertical: 9, paddingHorizontal: 16, borderRadius: 9 },
+  tabs: { flexDirection: 'row', backgroundColor: COLORS.soft, borderRadius: 12, padding: 3, marginBottom: 10, alignSelf: 'flex-start', flexWrap: 'wrap' },
+  tab: { paddingVertical: 7, paddingHorizontal: 13, borderRadius: 9 },
   tabActive: { backgroundColor: COLORS.rose },
   tabText: { fontSize: 13, fontWeight: 'bold', color: COLORS.plum },
   tabTextActive: { color: COLORS.white },
-  noteBox: { backgroundColor: COLORS.soft, color: COLORS.plum, fontSize: 13, lineHeight: 18, padding: 12, borderRadius: 10, marginBottom: 14, overflow: 'hidden' },
-  ruleBox: { backgroundColor: '#FFF4DB', color: '#7A5A10', fontSize: 12, lineHeight: 17, padding: 10, borderRadius: 10, marginBottom: 10, overflow: 'hidden' },
-  sectionTitle: { fontSize: 17, fontWeight: 'bold', color: COLORS.plum, marginVertical: 10 },
+  noteBox: { backgroundColor: COLORS.soft, color: COLORS.plum, fontSize: 12, lineHeight: 17, padding: 10, borderRadius: 10, marginBottom: 10, overflow: 'hidden' },
+  ruleBox: { backgroundColor: '#FFF4DB', color: '#7A5A10', fontSize: 12, lineHeight: 16, padding: 8, borderRadius: 8, marginBottom: 8, overflow: 'hidden' },
+  hint: { fontSize: 12, color: COLORS.gray, lineHeight: 16, marginBottom: 6 },
+  sectionTitle: { fontSize: 16, fontWeight: 'bold', color: COLORS.plum, marginVertical: 8 },
 
-  addBtn: { backgroundColor: COLORS.white, borderWidth: 2, borderColor: COLORS.rose, borderStyle: 'dashed', borderRadius: 14, paddingVertical: 12, alignItems: 'center', marginBottom: 14 },
-  addBtnText: { color: COLORS.rose, fontWeight: 'bold', fontSize: 15 },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 14 },
-  card: { backgroundColor: COLORS.white, borderRadius: 16, padding: 16, borderWidth: 1, borderColor: COLORS.soft },
-  row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6, gap: 8 },
-  cardTitle: { fontSize: 16, fontWeight: 'bold', color: COLORS.plum, flexShrink: 1 },
-  meta: { fontSize: 13, color: COLORS.gray, marginTop: 3 },
-  diffLine: { fontSize: 13, color: COLORS.plum, marginTop: 4, lineHeight: 18 },
-  reject: { fontSize: 13, color: '#B04A4A', marginTop: 8, fontStyle: 'italic' },
-  hiddenTag: { backgroundColor: COLORS.soft, color: COLORS.gray, fontSize: 11, fontWeight: 'bold', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8, overflow: 'hidden' },
-  pendingTag: { fontSize: 12, color: '#7A5A10', backgroundColor: '#FFF4DB', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8, alignSelf: 'flex-start', marginTop: 8, overflow: 'hidden' },
-  status: { fontSize: 11, fontWeight: 'bold', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8, overflow: 'hidden' },
+  addBtn: { backgroundColor: COLORS.white, borderWidth: 2, borderColor: COLORS.rose, borderStyle: 'dashed', borderRadius: 12, paddingVertical: 9, alignItems: 'center', marginBottom: 10 },
+  addBtnText: { color: COLORS.rose, fontWeight: 'bold', fontSize: 14 },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  card: { backgroundColor: COLORS.white, borderRadius: 14, padding: 12, borderWidth: 1, borderColor: COLORS.soft },
+  row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4, gap: 8 },
+  cardTitle: { fontSize: 15, fontWeight: 'bold', color: COLORS.plum, flexShrink: 1 },
+  meta: { fontSize: 12, color: COLORS.gray, marginTop: 2, lineHeight: 17 },
+  diffLine: { fontSize: 12, color: COLORS.plum, marginTop: 3, lineHeight: 17 },
+  reject: { fontSize: 12, color: '#B04A4A', marginTop: 6, fontStyle: 'italic' },
+  hiddenTag: { backgroundColor: COLORS.soft, color: COLORS.gray, fontSize: 11, fontWeight: 'bold', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 8, overflow: 'hidden' },
+  pendingTag: { fontSize: 11, color: '#7A5A10', backgroundColor: '#FFF4DB', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8, alignSelf: 'flex-start', marginTop: 6, overflow: 'hidden' },
+  status: { fontSize: 11, fontWeight: 'bold', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 8, overflow: 'hidden' },
   statusPending: { backgroundColor: '#FFF4DB', color: '#7A5A10' },
   statusApproved: { backgroundColor: '#E6F3EA', color: '#2F7A4D' },
   statusRejected: { backgroundColor: '#F8E3E3', color: '#B04A4A' },
 
-  actionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 12 },
-  btn: { backgroundColor: COLORS.rose, borderRadius: 10, paddingVertical: 10, paddingHorizontal: 18 },
-  btnDark: { backgroundColor: COLORS.plum, borderRadius: 10, paddingVertical: 10, paddingHorizontal: 18 },
+  actionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 },
+  btn: { backgroundColor: COLORS.rose, borderRadius: 9, paddingVertical: 8, paddingHorizontal: 16 },
+  btnDark: { backgroundColor: COLORS.plum, borderRadius: 9, paddingVertical: 8, paddingHorizontal: 16 },
   btnText: { color: COLORS.white, fontWeight: 'bold', fontSize: 13 },
-  btnAlt: { backgroundColor: COLORS.soft, borderRadius: 10, paddingVertical: 10, paddingHorizontal: 18 },
+  btnAlt: { backgroundColor: COLORS.soft, borderRadius: 9, paddingVertical: 8, paddingHorizontal: 16 },
   btnAltText: { color: COLORS.rose, fontWeight: 'bold', fontSize: 13 },
   dim: { opacity: 0.5 },
 
-  formCard: { backgroundColor: COLORS.white, borderRadius: 16, padding: 18, borderWidth: 1, borderColor: COLORS.rose },
-  formTitle: { fontSize: 20, fontWeight: 'bold', color: COLORS.plum, marginBottom: 12 },
-  label: { fontSize: 13, fontWeight: '600', color: COLORS.plum, marginBottom: 6, marginTop: 6 },
-  input: { backgroundColor: COLORS.soft, borderRadius: 10, padding: 12, fontSize: 15, color: COLORS.plum, marginBottom: 10 },
-  twoCol: { flexDirection: 'row', gap: 10 },
-  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 10 },
-  chip: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 14, backgroundColor: COLORS.soft },
+  formCard: { backgroundColor: COLORS.white, borderRadius: 14, padding: 14, borderWidth: 1, borderColor: COLORS.rose },
+  formTitle: { fontSize: 18, fontWeight: 'bold', color: COLORS.plum, marginBottom: 6 },
+  label: { fontSize: 12, fontWeight: '700', color: COLORS.plum, marginBottom: 4, marginTop: 6 },
+  input: { backgroundColor: COLORS.soft, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 8, fontSize: 14, color: COLORS.plum, marginBottom: 6 },
+  fieldRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  field: { flexGrow: 1, flexBasis: 130 },
+  twoCol: { flexDirection: 'row', gap: 8 },
+  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 6 },
+  chip: { paddingHorizontal: 11, paddingVertical: 6, borderRadius: 12, backgroundColor: COLORS.soft },
   chipActive: { backgroundColor: COLORS.rose },
   chipText: { fontSize: 12, fontWeight: '600', color: COLORS.plum },
   chipTextActive: { color: COLORS.white },
 
-  motifHead: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 6 },
+  counterRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 6 },
+  counter: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: COLORS.soft, borderRadius: 8, paddingLeft: 10, paddingRight: 4, paddingVertical: 3 },
+  counterLabel: { fontSize: 12, color: COLORS.plum, fontWeight: '600' },
+  counterInput: { backgroundColor: COLORS.white, borderRadius: 6, width: 46, paddingHorizontal: 6, paddingVertical: 4, fontSize: 13, color: COLORS.plum, textAlign: 'center' },
+
+  itemRow: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: COLORS.white, borderRadius: 10, borderWidth: 1, borderColor: COLORS.soft, paddingHorizontal: 10, paddingVertical: 6 },
+  itemName: { fontSize: 14, fontWeight: '600', color: COLORS.plum },
+  itemHidden: { color: COLORS.gray, textDecorationLine: 'line-through' },
+  itemMeta: { fontSize: 11, color: COLORS.gray, marginTop: 1 },
+  link: { fontSize: 13, color: COLORS.rose, fontWeight: 'bold' },
+  linkMuted: { color: COLORS.gray },
+
+  motifHead: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 4 },
   swatch: { width: 20, height: 20, borderRadius: 10, borderWidth: 1, borderColor: COLORS.gray },
-  swatchBtn: { width: 32, height: 32, borderRadius: 16, borderWidth: 1, borderColor: COLORS.gray },
+  swatchBtn: { width: 30, height: 30, borderRadius: 15, borderWidth: 1, borderColor: COLORS.gray },
   swatchOn: { borderWidth: 3, borderColor: COLORS.plum },
 });

@@ -1,6 +1,6 @@
 import { StatusBar } from 'expo-status-bar';
-import { StyleSheet, View, Text, ActivityIndicator } from 'react-native';
-import { useState, useEffect } from 'react';
+import { StyleSheet, View, Text, ActivityIndicator, AppState, Platform } from 'react-native';
+import { useState, useEffect, useRef } from 'react';
 import LoginScreen from './src/screens/LoginScreen';
 import DashboardScreen from './src/screens/DashboardScreen';
 import PackageCatalogScreen from './src/screens/PackageCatalogScreen';
@@ -20,14 +20,33 @@ import {
   createBooking,
   updateBooking as updateBookingRow,
 } from './src/bookingsApi';
-import { fetchPackages, fetchMotifs, fetchChanges } from './src/catalogApi';
+import {
+  fetchPackages,
+  fetchMotifs,
+  fetchChanges,
+  fetchCategories,
+  fetchInclusionItems,
+} from './src/catalogApi';
+import { CatalogContext } from './src/CatalogContext';
+import { setInclusionCatalog } from './src/inclusions';
 import { signOut, restoreSession } from './src/authApi';
+import { showAlert } from './src/notify';
 import { COLORS } from './src/theme';
+
+// Sign out after this much time with no use (5 minutes)
+const IDLE_MS = 5 * 60 * 1000;
 
 // Screens not redesigned yet: on desktop they sit in a centered, narrower column
 const NARROW_ROUTES = ['BOOKING', 'BOOKING_DETAILS', 'AGREEMENT', 'CONTRACT'];
 
-const CATALOG_ROUTES = ['PACKAGES', 'PACKAGE_DETAILS', 'BOOKING', 'ADMIN_DASHBOARD', 'STAFF_DASHBOARD'];
+const CATALOG_ROUTES = [
+  'PACKAGES',
+  'PACKAGE_DETAILS',
+  'BOOKING',
+  'MY_BOOKING_DETAIL',
+  'ADMIN_DASHBOARD',
+  'STAFF_DASHBOARD',
+];
 const BOOKING_ROUTES = ['MY_BOOKINGS', 'MY_BOOKING_DETAIL', 'ADMIN_DASHBOARD', 'STAFF_DASHBOARD'];
 
 export default function App() {
@@ -38,8 +57,15 @@ export default function App() {
   const [bookings, setBookings] = useState([]);
   const [packages, setPackages] = useState([]);
   const [motifs, setMotifs] = useState([]);
+  const [categories, setCategories] = useState([]);
+  const [inclusionItems, setInclusionItems] = useState([]);
   const [changes, setChanges] = useState([]);
   const [checking, setChecking] = useState(true);
+  const lastActive = useRef(Date.now());
+
+  const markActive = () => {
+    lastActive.current = Date.now();
+  };
 
   const handleLogin = (u) => {
     setUser(u);
@@ -50,6 +76,18 @@ export default function App() {
     } else {
       setRoute('DASHBOARD');
     }
+  };
+
+  // Ends the session and clears everything held in memory
+  const doLogout = () => {
+    signOut();
+    setUser(null);
+    setBookings([]);
+    setPackages([]);
+    setMotifs([]);
+    setCategories([]);
+    setInclusionItems([]);
+    setChanges([]);
   };
 
   // On startup, restore a saved login so people stay signed in
@@ -66,6 +104,39 @@ export default function App() {
     };
   }, []);
 
+  // Idle logout: sign out after 5 minutes without any taps, clicks, typing or scrolling
+  useEffect(() => {
+    if (!user) return undefined;
+    markActive();
+
+    const check = () => {
+      if (Date.now() - lastActive.current >= IDLE_MS) {
+        doLogout();
+        setRoute('LOGIN');
+        setNavigationData(null);
+        showAlert('Signed out', 'You were signed out after 5 minutes of inactivity. Please log in again.');
+      }
+    };
+
+    const timer = setInterval(check, 10000);
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') check();
+    });
+
+    let removeWeb = () => {};
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      const events = ['mousedown', 'mousemove', 'keydown', 'touchstart', 'scroll', 'wheel'];
+      events.forEach((e) => window.addEventListener(e, markActive, true));
+      removeWeb = () => events.forEach((e) => window.removeEventListener(e, markActive, true));
+    }
+
+    return () => {
+      clearInterval(timer);
+      sub.remove();
+      removeWeb();
+    };
+  }, [user]);
+
   const loadBookings = async () => {
     const { bookings: list, error } = await fetchBookings();
     if (error) {
@@ -76,16 +147,28 @@ export default function App() {
   };
 
   const loadCatalog = async () => {
-    const [p, m] = await Promise.all([fetchPackages(), fetchMotifs()]);
+    const [p, m, c, i] = await Promise.all([
+      fetchPackages(),
+      fetchMotifs(),
+      fetchCategories(),
+      fetchInclusionItems(),
+    ]);
     if (p.error) console.warn('Could not load packages:', p.error.message);
     else setPackages(p.packages);
     if (m.error) console.warn('Could not load motifs:', m.error.message);
     else setMotifs(m.motifs);
+    if (c.error) console.warn('Could not load categories:', c.error.message);
+    else setCategories(c.categories);
+    if (i.error) console.warn('Could not load inclusion items:', i.error.message);
+    else {
+      setInclusionCatalog(i.items);
+      setInclusionItems(i.items);
+    }
 
     if (user && (user.role === 'Admin' || user.role === 'Staff')) {
-      const c = await fetchChanges();
-      if (c.error) console.warn('Could not load changes:', c.error.message);
-      else setChanges(c.changes);
+      const ch = await fetchChanges();
+      if (ch.error) console.warn('Could not load changes:', ch.error.message);
+      else setChanges(ch.changes);
     }
   };
 
@@ -98,15 +181,7 @@ export default function App() {
   }, [user, route]);
 
   const navigate = (screenName, data = null) => {
-    if (screenName === 'LOGIN') {
-      // Logging out: end the session and clear everything in memory
-      signOut();
-      setUser(null);
-      setBookings([]);
-      setPackages([]);
-      setMotifs([]);
-      setChanges([]);
-    }
+    if (screenName === 'LOGIN') doLogout();
     setRoute(screenName);
     setNavigationData(data);
   };
@@ -137,123 +212,135 @@ export default function App() {
   const narrow = isWide && NARROW_ROUTES.includes(route);
 
   return (
-    <View style={[styles.container, { backgroundColor: COLORS.pearl }]}>
-      <StatusBar style="auto" backgroundColor={COLORS.blush} />
+    <CatalogContext.Provider value={{ categories, inclusionItems }}>
+      <View
+        style={[styles.container, { backgroundColor: COLORS.pearl }]}
+        onStartShouldSetResponderCapture={() => {
+          markActive();
+          return false;
+        }}
+        onMoveShouldSetResponderCapture={() => {
+          markActive();
+          return false;
+        }}
+      >
+        <StatusBar style="auto" backgroundColor={COLORS.blush} />
 
-      {isWide && user && route !== 'LOGIN' && (
-        <DesktopNav user={user} route={route} onNavigate={navigate} />
-      )}
-
-      <View style={[styles.body, narrow && styles.narrow]}>
-        {route === 'LOGIN' && (
-          <LoginScreen onLogin={handleLogin} />
+        {isWide && user && route !== 'LOGIN' && (
+          <DesktopNav user={user} route={route} onNavigate={navigate} />
         )}
 
-        {/* CLIENT ROUTES */}
-        {route === 'DASHBOARD' && user && (
-          <DashboardScreen user={user} onNavigate={navigate} />
-        )}
+        <View style={[styles.body, narrow && styles.narrow]}>
+          {route === 'LOGIN' && (
+            <LoginScreen onLogin={handleLogin} />
+          )}
 
-        {route === 'MY_BOOKINGS' && user && (
-          <MyBookingsScreen user={user} bookings={bookings} onNavigate={navigate} />
-        )}
+          {/* CLIENT ROUTES */}
+          {route === 'DASHBOARD' && user && (
+            <DashboardScreen user={user} onNavigate={navigate} />
+          )}
 
-        {route === 'MY_BOOKING_DETAIL' && navigationData && user && (
-          <MyBookingDetailScreen
-            user={user}
-            booking={navigationData}
-            bookings={bookings}
-            onNavigate={navigate}
-          />
-        )}
+          {route === 'MY_BOOKINGS' && user && (
+            <MyBookingsScreen user={user} bookings={bookings} onNavigate={navigate} />
+          )}
 
-        {route === 'PACKAGES' && user && (
-          <PackageCatalogScreen packages={packages} onNavigate={navigate} />
-        )}
+          {route === 'MY_BOOKING_DETAIL' && navigationData && user && (
+            <MyBookingDetailScreen
+              user={user}
+              booking={navigationData}
+              bookings={bookings}
+              onNavigate={navigate}
+            />
+          )}
 
-        {route === 'PACKAGE_DETAILS' && navigationData && user && (
-          <PackageDetailsScreen
-            package={navigationData}
-            user={user}
-            onNavigate={navigate}
-            onBack={() => navigate('PACKAGES')}
-          />
-        )}
+          {route === 'PACKAGES' && user && (
+            <PackageCatalogScreen packages={packages} onNavigate={navigate} />
+          )}
 
-        {route === 'BOOKING' && navigationData && user && (
-          <BookingScreen
-            data={navigationData}
-            user={user}
-            motifs={motifs}
-            onNavigate={navigate}
-            onAddBooking={addBooking}
-            onBack={() => navigate('PACKAGE_DETAILS', navigationData.package)}
-          />
-        )}
+          {route === 'PACKAGE_DETAILS' && navigationData && user && (
+            <PackageDetailsScreen
+              package={navigationData}
+              user={user}
+              onNavigate={navigate}
+              onBack={() => navigate('PACKAGES')}
+            />
+          )}
 
-        {route === 'BOOKING_DETAILS' && navigationData && user && (
-          <BookingDetailsScreen
-            data={navigationData}
-            user={user}
-            onNavigate={navigate}
-            onBack={() => navigate('BOOKING', navigationData)}
-          />
-        )}
+          {route === 'BOOKING' && navigationData && user && (
+            <BookingScreen
+              data={navigationData}
+              user={user}
+              motifs={motifs}
+              onNavigate={navigate}
+              onAddBooking={addBooking}
+              onBack={() => navigate('PACKAGE_DETAILS', navigationData.package)}
+            />
+          )}
 
-        {route === 'AGREEMENT' && navigationData && user && (
-          <AgreementScreen
-            data={navigationData}
-            user={user}
-            onNavigate={navigate}
-            onBack={() => navigate('BOOKING_DETAILS', navigationData)}
-          />
-        )}
+          {route === 'BOOKING_DETAILS' && navigationData && user && (
+            <BookingDetailsScreen
+              data={navigationData}
+              user={user}
+              onNavigate={navigate}
+              onBack={() => navigate('BOOKING', navigationData)}
+            />
+          )}
 
-        {route === 'CONTRACT' && navigationData && user && (
-          <ContractScreen
-            data={navigationData}
-            user={user}
-            onNavigate={navigate}
-          />
-        )}
+          {route === 'AGREEMENT' && navigationData && user && (
+            <AgreementScreen
+              data={navigationData}
+              user={user}
+              onNavigate={navigate}
+              onBack={() => navigate('BOOKING_DETAILS', navigationData)}
+            />
+          )}
 
-        {/* ADMIN ROUTE */}
-        {route === 'ADMIN_DASHBOARD' && user && (
-          <AdminDashboardScreen
-            user={user}
-            bookings={bookings}
-            packages={packages}
-            motifs={motifs}
-            changes={changes}
-            onUpdateBooking={updateBooking}
-            onRefresh={() => {
-              loadBookings();
-              loadCatalog();
-            }}
-            onReloadCatalog={loadCatalog}
-            onNavigate={navigate}
-          />
-        )}
+          {route === 'CONTRACT' && navigationData && user && (
+            <ContractScreen
+              data={navigationData}
+              user={user}
+              onNavigate={navigate}
+            />
+          )}
 
-        {/* STAFF ROUTE */}
-        {route === 'STAFF_DASHBOARD' && user && (
-          <StaffDashboardScreen
-            user={user}
-            bookings={bookings}
-            packages={packages}
-            motifs={motifs}
-            changes={changes}
-            onUpdateBooking={updateBooking}
-            onRefresh={() => {
-              loadBookings();
-              loadCatalog();
-            }}
-            onReloadCatalog={loadCatalog}
-            onNavigate={navigate}
-          />
-        )}
+          {/* ADMIN ROUTE */}
+          {route === 'ADMIN_DASHBOARD' && user && (
+            <AdminDashboardScreen
+              user={user}
+              bookings={bookings}
+              packages={packages}
+              motifs={motifs}
+              changes={changes}
+              onUpdateBooking={updateBooking}
+              onRefresh={() => {
+                loadBookings();
+                loadCatalog();
+              }}
+              onReloadCatalog={loadCatalog}
+              onNavigate={navigate}
+            />
+          )}
+
+          {/* STAFF ROUTE */}
+          {route === 'STAFF_DASHBOARD' && user && (
+            <StaffDashboardScreen
+              user={user}
+              bookings={bookings}
+              packages={packages}
+              motifs={motifs}
+              changes={changes}
+              onUpdateBooking={updateBooking}
+              onRefresh={() => {
+                loadBookings();
+                loadCatalog();
+              }}
+              onReloadCatalog={loadCatalog}
+              onNavigate={navigate}
+            />
+          )}
+        </View>
       </View>
-    </View>
+    </CatalogContext.Provider>
   );
 }
 
