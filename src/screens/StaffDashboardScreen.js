@@ -1,13 +1,13 @@
 import React, { useState } from 'react';
 import { StyleSheet, View, Text, TouchableOpacity } from 'react-native';
 import { COLORS } from '../theme';
-import { SAMPLE_CHECKLIST } from '../data';
 import { showAlert } from '../notify';
 import Page from '../components/Page';
 import SizingPanel from '../components/SizingPanel';
 import InclusionsView from '../components/InclusionsView';
 import CatalogManager from '../components/CatalogManager';
-import { useResponsive } from '../useResponsive';
+import ChecklistPanel from '../components/ChecklistPanel';
+import { useResponsive, colWidth } from '../useResponsive';
 
 const canOpenSizing = (b) =>
   b.status === 'Confirmed' || b.status === 'In Preparation' || b.status === 'Completed';
@@ -18,31 +18,33 @@ export default function StaffDashboardScreen({
   packages = [],
   motifs = [],
   changes = [],
+  taskCounts = {},
   onUpdateBooking,
   onRefresh,
   onReloadCatalog,
+  onReloadTasks,
   onNavigate,
 }) {
   const { isWide, isDesktop } = useResponsive();
   const [tab, setTab] = useState('EVENTS'); // 'EVENTS' | 'CATALOG'
-  const [checklist, setChecklist] = useState(SAMPLE_CHECKLIST);
   const [busy, setBusy] = useState(false);
   const [openSizingId, setOpenSizingId] = useState(null);
   const [openInclId, setOpenInclId] = useState(null);
+  const [openTaskId, setOpenTaskId] = useState(null);
 
   const pendingMine = changes.filter((c) => c.status === 'Pending').length;
 
-  const toggleTask = (taskId) => {
-    setChecklist((prev) =>
-      prev.map((item) => (item.id === taskId ? { ...item, completed: !item.completed } : item))
-    );
-  };
+  // The database only returns the bookings assigned to this staff account
+  const events = bookings
+    .filter((b) => b.status !== 'Cancelled')
+    .sort((a, b) => a.eventDate.localeCompare(b.eventDate));
 
-  const assignedEvents = bookings.filter(
-    (b) =>
-      b.status !== 'Cancelled' &&
-      (b.assignedStaff === 'Elena Santos' || b.assignedStaff === user?.name)
-  );
+  const openTasks = events.reduce((sum, b) => {
+    const c = taskCounts[b.dbId];
+    return sum + (c ? c.total - c.done : 0);
+  }, 0);
+
+  const cols = isDesktop ? 2 : 1;
 
   const handleComplete = async (event) => {
     if (busy) return;
@@ -79,7 +81,7 @@ export default function StaffDashboardScreen({
       <View style={styles.header}>
         <View>
           <Text style={styles.brandTitle}>TLC Staff Portal</Text>
-          <Text style={styles.roleTag}>Coordinator: {user?.name || 'Elena Santos'}</Text>
+          <Text style={styles.roleTag}>Coordinator: {user?.name}</Text>
         </View>
         <View style={styles.headerActions}>
           <TouchableOpacity style={styles.logoutBtn} onPress={onRefresh}>
@@ -122,19 +124,34 @@ export default function StaffDashboardScreen({
       )}
 
       {tab === 'EVENTS' && (
-        <View style={isDesktop ? styles.twoCol : null}>
-          {/* Assigned Events Section */}
-          <View style={[styles.section, isDesktop && styles.leftCol]}>
-            <Text style={styles.sectionTitle}>My Assigned Events</Text>
-            {assignedEvents.length === 0 && (
-              <Text style={styles.emptyText}>No events are assigned to you yet.</Text>
-            )}
-            {assignedEvents.map((event) => {
+        <View>
+          <View style={styles.stats}>
+            <View style={styles.stat}>
+              <Text style={styles.statValue}>{events.length}</Text>
+              <Text style={styles.statLabel}>Assigned events</Text>
+            </View>
+            <View style={styles.stat}>
+              <Text style={styles.statValue}>{openTasks}</Text>
+              <Text style={styles.statLabel}>Open tasks</Text>
+            </View>
+          </View>
+
+          <Text style={styles.sectionTitle}>My Assigned Events</Text>
+          {events.length === 0 && (
+            <Text style={styles.emptyText}>No events are assigned to you yet.</Text>
+          )}
+          <View style={styles.grid}>
+            {events.map((event) => {
               const sizingOpen = openSizingId === event.id;
               const inclOpen = openInclId === event.id;
+              const taskOpen = openTaskId === event.id;
               const closed = event.status === 'Completed';
+              const counts = taskCounts[event.dbId];
               return (
-                <View key={event.id} style={styles.eventCard}>
+                <View
+                  key={event.id}
+                  style={[styles.eventCard, { width: sizingOpen || inclOpen || taskOpen ? '100%' : colWidth(cols) }]}
+                >
                   <View style={styles.cardHeader}>
                     <Text style={styles.eventType}>{event.eventType}</Text>
                     <Text style={styles.statusBadge}>{event.status}</Text>
@@ -144,6 +161,29 @@ export default function StaffDashboardScreen({
                   <Text style={styles.detailText}><Text style={styles.bold}>Date:</Text> {event.eventDate}</Text>
                   <Text style={styles.detailText}><Text style={styles.bold}>Venue:</Text> {event.venue}</Text>
                   <Text style={styles.detailText}><Text style={styles.bold}>Motif:</Text> {event.motifName}</Text>
+                  {counts ? (
+                    <Text style={styles.detailText}>
+                      <Text style={styles.bold}>Checklist:</Text> {counts.done}/{counts.total} done
+                    </Text>
+                  ) : null}
+
+                  {canOpenSizing(event) && (
+                    <TouchableOpacity
+                      style={styles.sizingBtn}
+                      onPress={() => setOpenTaskId(taskOpen ? null : event.id)}
+                    >
+                      <Text style={styles.sizingBtnText}>
+                        {taskOpen ? 'Hide' : 'Open'} Checklist
+                        {counts ? ` (${counts.done}/${counts.total})` : ''}
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+
+                  {taskOpen && (
+                    <View style={styles.sizingWrap}>
+                      <ChecklistPanel booking={event} onChanged={onReloadTasks} />
+                    </View>
+                  )}
 
                   <TouchableOpacity
                     style={styles.sizingBtn}
@@ -194,30 +234,6 @@ export default function StaffDashboardScreen({
               );
             })}
           </View>
-
-          {/* Pre-Event Preparation Checklist */}
-          <View style={[styles.section, isDesktop && styles.rightCol]}>
-            <Text style={styles.sectionTitle}>Event Coordination Checklist</Text>
-            <Text style={styles.subtitle}>Tap tasks to toggle completion status</Text>
-
-            {checklist.map((item) => (
-              <TouchableOpacity
-                key={item.id}
-                style={[styles.checkItem, item.completed && styles.checkItemCompleted]}
-                onPress={() => toggleTask(item.id)}
-              >
-                <View style={[styles.checkbox, item.completed && styles.checkboxDone]}>
-                  {item.completed && <Text style={styles.checkmark}>✓</Text>}
-                </View>
-                <View style={styles.taskTextContainer}>
-                  <Text style={[styles.taskTitle, item.completed && styles.taskDoneTitle]}>
-                    {item.task}
-                  </Text>
-                  <Text style={styles.taskCategory}>{item.category}</Text>
-                </View>
-              </TouchableOpacity>
-            ))}
-          </View>
         </View>
       )}
 
@@ -241,15 +257,15 @@ const styles = StyleSheet.create({
   tabText: { fontSize: 13, fontWeight: 'bold', color: COLORS.plum },
   activeTabText: { color: COLORS.white },
 
-  twoCol: { flexDirection: 'row', gap: 24, alignItems: 'flex-start' },
-  leftCol: { flex: 1.2 },
-  rightCol: { flex: 1 },
+  stats: { flexDirection: 'row', gap: 12, marginBottom: 16 },
+  stat: { backgroundColor: COLORS.white, borderRadius: 14, paddingVertical: 12, paddingHorizontal: 18, borderWidth: 1, borderColor: COLORS.soft, minWidth: 120 },
+  statValue: { fontSize: 22, fontWeight: 'bold', color: COLORS.rose },
+  statLabel: { fontSize: 12, color: COLORS.plum },
 
-  section: { marginBottom: 24, gap: 10 },
-  sectionTitle: { fontSize: 18, fontWeight: 'bold', color: COLORS.plum },
-  subtitle: { fontSize: 12, color: COLORS.gray, marginTop: -6, marginBottom: 6 },
+  sectionTitle: { fontSize: 18, fontWeight: 'bold', color: COLORS.plum, marginBottom: 10 },
   emptyText: { fontSize: 14, color: COLORS.gray, fontStyle: 'italic' },
 
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 14 },
   eventCard: { backgroundColor: COLORS.white, borderRadius: 16, padding: 16, elevation: 2 },
   cardHeader: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 6 },
   eventType: { fontSize: 12, fontWeight: 'bold', color: COLORS.blush, textTransform: 'uppercase' },
@@ -264,14 +280,5 @@ const styles = StyleSheet.create({
   completeBtnText: { color: COLORS.white, fontWeight: 'bold', fontSize: 13 },
   disabled: { opacity: 0.5 },
 
-  checkItem: { flexDirection: 'row', alignItems: 'center', backgroundColor: COLORS.white, borderRadius: 14, padding: 14, elevation: 1 },
-  checkItemCompleted: { backgroundColor: COLORS.soft },
-  checkbox: { width: 22, height: 22, borderRadius: 6, borderWidth: 2, borderColor: COLORS.blush, marginRight: 12, alignItems: 'center', justifyContent: 'center' },
-  checkboxDone: { backgroundColor: COLORS.rose, borderColor: COLORS.rose },
-  checkmark: { color: COLORS.white, fontWeight: 'bold', fontSize: 14 },
-  taskTextContainer: { flex: 1 },
-  taskTitle: { fontSize: 14, color: COLORS.plum, fontWeight: '600' },
-  taskDoneTitle: { textDecorationLine: 'line-through', color: COLORS.gray },
-  taskCategory: { fontSize: 11, color: COLORS.blush, marginTop: 2, textTransform: 'uppercase', fontWeight: 'bold' },
   bottomSpacer: { height: 60 },
 });

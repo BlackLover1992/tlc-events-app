@@ -31,6 +31,8 @@ import {
   fetchInclusionItems,
 } from './src/catalogApi';
 import { fetchRentalItems, fetchRentalRequests } from './src/rentalsApi';
+import { fetchTaskCounts, fetchTemplates } from './src/tasksApi';
+import { fetchTeam } from './src/teamApi';
 import { CatalogContext } from './src/CatalogContext';
 import { setInclusionCatalog } from './src/inclusions';
 import { signOut, restoreSession } from './src/authApi';
@@ -68,6 +70,9 @@ export default function App() {
   const [changes, setChanges] = useState([]);
   const [rentalItems, setRentalItems] = useState([]);
   const [rentalRequests, setRentalRequests] = useState([]);
+  const [taskCounts, setTaskCounts] = useState({});
+  const [team, setTeam] = useState([]);
+  const [templates, setTemplates] = useState([]);
   const [checking, setChecking] = useState(true);
   const lastActive = useRef(Date.now());
 
@@ -98,6 +103,9 @@ export default function App() {
     setChanges([]);
     setRentalItems([]);
     setRentalRequests([]);
+    setTaskCounts({});
+    setTeam([]);
+    setTemplates([]);
   };
 
   // On startup, restore a saved login so people stay signed in
@@ -190,6 +198,35 @@ export default function App() {
     else setRentalRequests(rq.requests);
   };
 
+  const loadTasks = async () => {
+    const { counts, error } = await fetchTaskCounts();
+    if (error) console.warn('Could not load checklist progress:', error.message);
+    else setTaskCounts(counts);
+  };
+
+  const loadTeam = async () => {
+    if (!user || user.role !== 'Admin') return;
+    const { team: list, error } = await fetchTeam();
+    if (error) console.warn('Could not load the team:', error.message);
+    else setTeam(list);
+  };
+
+  const loadTemplates = async () => {
+    if (!user || user.role !== 'Admin') return;
+    const { templates: list, error } = await fetchTemplates();
+    if (error) console.warn('Could not load the checklist template:', error.message);
+    else setTemplates(list);
+  };
+
+  const refreshAll = () => {
+    loadBookings();
+    loadCatalog();
+    loadRentals();
+    loadTasks();
+    loadTeam();
+    loadTemplates();
+  };
+
   useEffect(() => {
     if (user && BOOKING_ROUTES.includes(route)) loadBookings();
   }, [user, route]);
@@ -200,6 +237,14 @@ export default function App() {
 
   useEffect(() => {
     if (user && RENTAL_ROUTES.includes(route)) loadRentals();
+  }, [user, route]);
+
+  useEffect(() => {
+    if (user && (route === 'ADMIN_DASHBOARD' || route === 'STAFF_DASHBOARD')) loadTasks();
+    if (user && route === 'ADMIN_DASHBOARD') {
+      loadTeam();
+      loadTemplates();
+    }
   }, [user, route]);
 
   const navigate = (screenName, data = null) => {
@@ -349,13 +394,14 @@ export default function App() {
               packages={packages}
               motifs={motifs}
               changes={changes}
+              team={team}
+              templates={templates}
+              taskCounts={taskCounts}
               onUpdateBooking={updateBooking}
-              onRefresh={() => {
-                loadBookings();
-                loadCatalog();
-                loadRentals();
-              }}
+              onRefresh={refreshAll}
               onReloadCatalog={loadCatalog}
+              onReloadTasks={loadTasks}
+              onReloadTemplates={loadTemplates}
               onNavigate={navigate}
             />
           )}
@@ -368,13 +414,11 @@ export default function App() {
               packages={packages}
               motifs={motifs}
               changes={changes}
+              taskCounts={taskCounts}
               onUpdateBooking={updateBooking}
-              onRefresh={() => {
-                loadBookings();
-                loadCatalog();
-                loadRentals();
-              }}
+              onRefresh={refreshAll}
               onReloadCatalog={loadCatalog}
+              onReloadTasks={loadTasks}
               onNavigate={navigate}
             />
           )}

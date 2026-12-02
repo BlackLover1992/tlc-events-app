@@ -20,6 +20,7 @@ const fromRow = (r) => ({
   sizingStatus: r.sizing_status || 'Names Only',
   status: r.status,
   assignedStaff: r.assigned_staff,
+  assignedStaffId: r.assigned_staff_id || null,
 });
 
 export async function fetchBookings() {
@@ -63,7 +64,8 @@ export async function createBooking(b) {
 export async function updateBooking(dbId, fields) {
   const row = {};
   if (fields.status !== undefined) row.status = fields.status;
-  if (fields.assignedStaff !== undefined) row.assigned_staff = fields.assignedStaff;
+  // The coordinator's name is filled in by the database from the staff account
+  if (fields.assignedStaffId !== undefined) row.assigned_staff_id = fields.assignedStaffId;
   if (fields.downPaymentPaid !== undefined) row.down_payment_paid = fields.downPaymentPaid;
   if (fields.addOns !== undefined) row.add_ons_amount = fields.addOns;
   if (fields.sizingStatus !== undefined) row.sizing_status = fields.sizingStatus;

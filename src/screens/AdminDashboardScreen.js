@@ -6,11 +6,9 @@ import Page from '../components/Page';
 import SizingPanel from '../components/SizingPanel';
 import InclusionsView from '../components/InclusionsView';
 import CatalogManager from '../components/CatalogManager';
+import ChecklistPanel from '../components/ChecklistPanel';
+import AdminSettings from '../components/AdminSettings';
 import { useResponsive, colWidth } from '../useResponsive';
-
-// Coordinators an admin can assign. Edit this list to add staff names.
-// (Staff only see events assigned to "Elena Santos" or to the name they logged in with.)
-const STAFF_LIST = ['Elena Santos', 'TLC Coordinator'];
 
 const canOpenSizing = (b) =>
   b.status === 'Confirmed' || b.status === 'In Preparation' || b.status === 'Completed';
@@ -21,23 +19,36 @@ export default function AdminDashboardScreen({
   motifs = [],
   packages = [],
   changes = [],
+  team = [],
+  templates = [],
+  taskCounts = {},
   onUpdateBooking,
   onRefresh,
   onReloadCatalog,
+  onReloadTasks,
+  onReloadTemplates,
   onNavigate,
 }) {
   const { isWide, isDesktop } = useResponsive();
-  const [activeTab, setActiveTab] = useState('OVERVIEW'); // 'OVERVIEW' | 'BOOKINGS' | 'CATALOG'
+  const [activeTab, setActiveTab] = useState('OVERVIEW'); // 'OVERVIEW' | 'BOOKINGS' | 'CATALOG' | 'SETTINGS'
   const [catalogStart, setCatalogStart] = useState('PACKAGES');
   const [busy, setBusy] = useState(false);
   const [payInputs, setPayInputs] = useState({});
   const [addOnInputs, setAddOnInputs] = useState({});
   const [openSizingId, setOpenSizingId] = useState(null);
   const [openInclId, setOpenInclId] = useState(null);
+  const [openTaskId, setOpenTaskId] = useState(null);
+
+  const staff = team.filter((p) => p.role === 'Staff');
+  const labelFor = (s) =>
+    staff.filter((x) => x.name === s.name).length > 1 ? `${s.name} (${s.email})` : s.name;
 
   const newestFirst = [...bookings].reverse();
   const pending = newestFirst.filter((b) => b.status === 'New Inquiry');
   const pendingCatalog = changes.filter((c) => c.status === 'Pending').length;
+  const needCoordinator = bookings.filter(
+    (b) => (b.status === 'Confirmed' || b.status === 'In Preparation') && !b.assignedStaffId
+  );
 
   const totalRevenue = bookings.reduce((sum, b) => sum + (b.downPaymentPaid || 0), 0);
   const pendingInquiries = pending.length;
@@ -54,6 +65,7 @@ export default function AdminDashboardScreen({
     if (error) {
       showAlert('Update failed', 'The change could not be saved. Please check your connection and try again.');
     } else {
+      if (onReloadTasks) onReloadTasks();
       showAlert(okTitle, okMessage);
     }
   };
@@ -61,9 +73,14 @@ export default function AdminDashboardScreen({
   const handleUpdateStatus = (b, newStatus) =>
     run(b, { status: newStatus }, 'Status Updated', `Booking ${b.id} marked as ${newStatus}`);
 
-  const handleAssign = (b, name) => {
-    if (b.assignedStaff === name) return;
-    run(b, { assignedStaff: name }, 'Coordinator Assigned', `${name} is now handling ${b.id}.`);
+  const handleAssign = (b, s) => {
+    if (s ? b.assignedStaffId === s.id : !b.assignedStaffId) return;
+    run(
+      b,
+      { assignedStaffId: s ? s.id : null },
+      'Coordinator Updated',
+      s ? `${s.name} is now handling ${b.id}.` : `${b.id} is now unassigned.`
+    );
   };
 
   const handleAddPayment = (b) => {
@@ -108,7 +125,9 @@ export default function AdminDashboardScreen({
       ? 'Overview'
       : key === 'BOOKINGS'
       ? `Bookings (${bookings.length})`
-      : `Catalog${pendingCatalog ? ` (${pendingCatalog})` : ''}`;
+      : key === 'CATALOG'
+      ? `Catalog${pendingCatalog ? ` (${pendingCatalog})` : ''}`
+      : 'Settings';
 
   return (
     <Page maxWidth={1200}>
@@ -131,8 +150,8 @@ export default function AdminDashboardScreen({
       </View>
 
       {/* Quick Navigation Tabs */}
-      <View style={[styles.tabContainer, isWide && styles.tabContainerWide]}>
-        {['OVERVIEW', 'BOOKINGS', 'CATALOG'].map((key) => (
+      <View style={styles.tabContainer}>
+        {['OVERVIEW', 'BOOKINGS', 'CATALOG', 'SETTINGS'].map((key) => (
           <TouchableOpacity
             key={key}
             style={[styles.tab, activeTab === key && styles.activeTab]}
@@ -159,6 +178,15 @@ export default function AdminDashboardScreen({
             >
               <Text style={styles.noticeText}>
                 ⏳ {pendingCatalog} catalog change{pendingCatalog === 1 ? '' : 's'} waiting for your approval. Tap to review.
+              </Text>
+            </TouchableOpacity>
+          )}
+
+          {needCoordinator.length > 0 && (
+            <TouchableOpacity style={styles.notice} onPress={() => setActiveTab('BOOKINGS')}>
+              <Text style={styles.noticeText}>
+                👤 {needCoordinator.length} confirmed booking{needCoordinator.length === 1 ? '' : 's'} {needCoordinator.length === 1 ? 'has' : 'have'} no
+                coordinator yet. Tap to assign.
               </Text>
             </TouchableOpacity>
           )}
@@ -242,10 +270,17 @@ export default function AdminDashboardScreen({
               const balance = b.totalAmount + addOns - b.downPaymentPaid;
               const sizingOpen = openSizingId === b.id;
               const inclOpen = openInclId === b.id;
+              const taskOpen = openTaskId === b.id;
+              const counts = taskCounts[b.dbId];
+              const legacyName =
+                !b.assignedStaffId && b.assignedStaff && b.assignedStaff !== 'Unassigned' ? b.assignedStaff : null;
               return (
                 <View
                   key={b.id}
-                  style={[styles.bookingCard, { width: sizingOpen || inclOpen ? '100%' : colWidth(cardCols) }]}
+                  style={[
+                    styles.bookingCard,
+                    { width: sizingOpen || inclOpen || taskOpen ? '100%' : colWidth(cardCols) },
+                  ]}
                 >
                   <View style={styles.cardHeader}>
                     <Text style={styles.bookingId}>{b.id}</Text>
@@ -344,23 +379,59 @@ export default function AdminDashboardScreen({
                     </View>
                   )}
 
+                  {canOpenSizing(b) && (
+                    <TouchableOpacity
+                      style={styles.sizingBtn}
+                      onPress={() => setOpenTaskId(taskOpen ? null : b.id)}
+                    >
+                      <Text style={styles.sizingBtnText}>
+                        {taskOpen ? 'Hide' : 'Open'} Checklist
+                        {counts ? ` (${counts.done}/${counts.total})` : ''}
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+
+                  {taskOpen && (
+                    <View style={styles.sizingWrap}>
+                      <ChecklistPanel booking={b} onChanged={onReloadTasks} />
+                    </View>
+                  )}
+
                   {!closed && (
                     <View style={styles.manageBox}>
-                      <Text style={styles.manageLabel}>Assign coordinator</Text>
-                      <View style={styles.chipRow}>
-                        {STAFF_LIST.map((name) => (
+                      <Text style={styles.manageLabel}>Coordinator</Text>
+                      {legacyName ? (
+                        <Text style={styles.warnText}>
+                          ⚠ "{legacyName}" is an old name that is not linked to a staff account. Pick a coordinator below.
+                        </Text>
+                      ) : null}
+                      {staff.length === 0 ? (
+                        <Text style={styles.hintText}>
+                          No staff accounts yet. Add staff under Settings, Team.
+                        </Text>
+                      ) : (
+                        <View style={styles.chipRow}>
                           <TouchableOpacity
-                            key={name}
-                            style={[styles.chip, b.assignedStaff === name && styles.chipActive, busy && styles.disabled]}
+                            style={[styles.chip, !b.assignedStaffId && styles.chipActive, busy && styles.disabled]}
                             disabled={busy}
-                            onPress={() => handleAssign(b, name)}
+                            onPress={() => handleAssign(b, null)}
                           >
-                            <Text style={[styles.chipText, b.assignedStaff === name && styles.chipTextActive]}>
-                              {name}
-                            </Text>
+                            <Text style={[styles.chipText, !b.assignedStaffId && styles.chipTextActive]}>Unassigned</Text>
                           </TouchableOpacity>
-                        ))}
-                      </View>
+                          {staff.map((s) => (
+                            <TouchableOpacity
+                              key={s.id}
+                              style={[styles.chip, b.assignedStaffId === s.id && styles.chipActive, busy && styles.disabled]}
+                              disabled={busy}
+                              onPress={() => handleAssign(b, s)}
+                            >
+                              <Text style={[styles.chipText, b.assignedStaffId === s.id && styles.chipTextActive]}>
+                                {labelFor(s)}
+                              </Text>
+                            </TouchableOpacity>
+                          ))}
+                        </View>
+                      )}
 
                       <Text style={styles.manageLabel}>Record payment</Text>
                       <View style={styles.payRow}>
@@ -412,7 +483,7 @@ export default function AdminDashboardScreen({
         </View>
       )}
 
-      {/* TAB 3: CATALOG (packages, motifs, approvals) */}
+      {/* TAB 3: CATALOG (packages, motifs, categories, inclusion items, approvals) */}
       {activeTab === 'CATALOG' && (
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Packages & Motifs</Text>
@@ -424,6 +495,20 @@ export default function AdminDashboardScreen({
             changes={changes}
             onReload={onReloadCatalog}
             initialTab={catalogStart}
+          />
+        </View>
+      )}
+
+      {/* TAB 4: SETTINGS (team, checklist template) */}
+      {activeTab === 'SETTINGS' && (
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Settings</Text>
+          <AdminSettings
+            user={user}
+            team={team}
+            templates={templates}
+            onChanged={onRefresh}
+            onReloadTemplates={onReloadTemplates}
           />
         </View>
       )}
@@ -441,9 +526,8 @@ const styles = StyleSheet.create({
   logoutBtn: { padding: 8 },
   logoutText: { color: COLORS.rose, fontWeight: 'bold' },
 
-  tabContainer: { flexDirection: 'row', backgroundColor: COLORS.soft, borderRadius: 14, padding: 4, marginBottom: 20 },
-  tabContainerWide: { maxWidth: 600 },
-  tab: { flex: 1, paddingVertical: 10, alignItems: 'center', borderRadius: 10 },
+  tabContainer: { flexDirection: 'row', flexWrap: 'wrap', backgroundColor: COLORS.soft, borderRadius: 14, padding: 4, marginBottom: 20, alignSelf: 'flex-start' },
+  tab: { paddingVertical: 9, paddingHorizontal: 14, borderRadius: 10 },
   activeTab: { backgroundColor: COLORS.rose },
   tabText: { fontSize: 13, fontWeight: 'bold', color: COLORS.plum },
   activeTabText: { color: COLORS.white },
@@ -486,6 +570,8 @@ const styles = StyleSheet.create({
 
   manageBox: { marginTop: 14, paddingTop: 12, borderTopWidth: 1, borderTopColor: COLORS.soft },
   manageLabel: { fontSize: 12, fontWeight: 'bold', color: COLORS.plum, marginBottom: 6, marginTop: 4 },
+  warnText: { fontSize: 12, color: '#B04A4A', lineHeight: 17, marginBottom: 6 },
+  hintText: { fontSize: 12, color: COLORS.gray, lineHeight: 17, marginBottom: 8 },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 10 },
   chip: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 16, backgroundColor: COLORS.soft },
   chipActive: { backgroundColor: COLORS.rose },
