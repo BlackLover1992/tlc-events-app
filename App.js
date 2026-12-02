@@ -11,9 +11,12 @@ import AgreementScreen from './src/screens/AgreementScreen';
 import ContractScreen from './src/screens/ContractScreen';
 import MyBookingsScreen from './src/screens/MyBookingsScreen';
 import MyBookingDetailScreen from './src/screens/MyBookingDetailScreen';
+import RentalsScreen from './src/screens/RentalsScreen';
+import RentalsManageScreen from './src/screens/RentalsManageScreen';
 import AdminDashboardScreen from './src/screens/AdminDashboardScreen';
 import StaffDashboardScreen from './src/screens/StaffDashboardScreen';
 import DesktopNav from './src/components/DesktopNav';
+import StaffTabs from './src/components/StaffTabs';
 import { useResponsive } from './src/useResponsive';
 import {
   fetchBookings,
@@ -27,6 +30,7 @@ import {
   fetchCategories,
   fetchInclusionItems,
 } from './src/catalogApi';
+import { fetchRentalItems, fetchRentalRequests } from './src/rentalsApi';
 import { CatalogContext } from './src/CatalogContext';
 import { setInclusionCatalog } from './src/inclusions';
 import { signOut, restoreSession } from './src/authApi';
@@ -48,6 +52,8 @@ const CATALOG_ROUTES = [
   'STAFF_DASHBOARD',
 ];
 const BOOKING_ROUTES = ['MY_BOOKINGS', 'MY_BOOKING_DETAIL', 'ADMIN_DASHBOARD', 'STAFF_DASHBOARD'];
+const RENTAL_ROUTES = ['RENTALS', 'RENTALS_MANAGE', 'ADMIN_DASHBOARD', 'STAFF_DASHBOARD'];
+const STAFF_BAR_ROUTES = ['ADMIN_DASHBOARD', 'STAFF_DASHBOARD', 'RENTALS_MANAGE'];
 
 export default function App() {
   const { isWide } = useResponsive();
@@ -60,6 +66,8 @@ export default function App() {
   const [categories, setCategories] = useState([]);
   const [inclusionItems, setInclusionItems] = useState([]);
   const [changes, setChanges] = useState([]);
+  const [rentalItems, setRentalItems] = useState([]);
+  const [rentalRequests, setRentalRequests] = useState([]);
   const [checking, setChecking] = useState(true);
   const lastActive = useRef(Date.now());
 
@@ -88,6 +96,8 @@ export default function App() {
     setCategories([]);
     setInclusionItems([]);
     setChanges([]);
+    setRentalItems([]);
+    setRentalRequests([]);
   };
 
   // On startup, restore a saved login so people stay signed in
@@ -172,12 +182,24 @@ export default function App() {
     }
   };
 
+  const loadRentals = async () => {
+    const [it, rq] = await Promise.all([fetchRentalItems(), fetchRentalRequests()]);
+    if (it.error) console.warn('Could not load rental items:', it.error.message);
+    else setRentalItems(it.items);
+    if (rq.error) console.warn('Could not load rental requests:', rq.error.message);
+    else setRentalRequests(rq.requests);
+  };
+
   useEffect(() => {
     if (user && BOOKING_ROUTES.includes(route)) loadBookings();
   }, [user, route]);
 
   useEffect(() => {
     if (user && CATALOG_ROUTES.includes(route)) loadCatalog();
+  }, [user, route]);
+
+  useEffect(() => {
+    if (user && RENTAL_ROUTES.includes(route)) loadRentals();
   }, [user, route]);
 
   const navigate = (screenName, data = null) => {
@@ -210,6 +232,8 @@ export default function App() {
   }
 
   const narrow = isWide && NARROW_ROUTES.includes(route);
+  const isStaffSide = !!user && (user.role === 'Admin' || user.role === 'Staff');
+  const pendingRentals = rentalRequests.filter((r) => r.status === 'Requested').length;
 
   return (
     <CatalogContext.Provider value={{ categories, inclusionItems }}>
@@ -228,6 +252,10 @@ export default function App() {
 
         {isWide && user && route !== 'LOGIN' && (
           <DesktopNav user={user} route={route} onNavigate={navigate} />
+        )}
+
+        {isStaffSide && STAFF_BAR_ROUTES.includes(route) && (
+          <StaffTabs user={user} route={route} pendingRentals={pendingRentals} onNavigate={navigate} />
         )}
 
         <View style={[styles.body, narrow && styles.narrow]}>
@@ -249,6 +277,16 @@ export default function App() {
               user={user}
               booking={navigationData}
               bookings={bookings}
+              onNavigate={navigate}
+            />
+          )}
+
+          {route === 'RENTALS' && user && (
+            <RentalsScreen
+              user={user}
+              items={rentalItems}
+              requests={rentalRequests}
+              onReload={loadRentals}
               onNavigate={navigate}
             />
           )}
@@ -315,6 +353,7 @@ export default function App() {
               onRefresh={() => {
                 loadBookings();
                 loadCatalog();
+                loadRentals();
               }}
               onReloadCatalog={loadCatalog}
               onNavigate={navigate}
@@ -333,9 +372,20 @@ export default function App() {
               onRefresh={() => {
                 loadBookings();
                 loadCatalog();
+                loadRentals();
               }}
               onReloadCatalog={loadCatalog}
               onNavigate={navigate}
+            />
+          )}
+
+          {/* ADMIN AND STAFF: RENTALS */}
+          {route === 'RENTALS_MANAGE' && isStaffSide && (
+            <RentalsManageScreen
+              user={user}
+              items={rentalItems}
+              requests={rentalRequests}
+              onReload={loadRentals}
             />
           )}
         </View>

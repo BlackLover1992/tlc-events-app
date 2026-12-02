@@ -1,7 +1,6 @@
 import React from 'react';
 import { StyleSheet, View, Text, TouchableOpacity } from 'react-native';
 import { COLORS } from '../theme';
-import { showAlert } from '../notify';
 import Page from '../components/Page';
 import { useResponsive } from '../useResponsive';
 
@@ -40,10 +39,7 @@ export default function DashboardScreen({ user, onNavigate }) {
           <Text style={styles.cardSub}>View your events and sizing</Text>
         </TouchableOpacity>
 
-        <TouchableOpacity
-          style={[styles.card, isWide && styles.cardWide]}
-          onPress={() => showAlert('Coming Soon', 'Rentals screen will be in Phase 2')}
-        >
+        <TouchableOpacity style={[styles.card, isWide && styles.cardWide]} onPress={() => onNavigate('RENTALS')}>
           <Text style={styles.cardIcon}>🎀</Text>
           <Text style={styles.cardTitle}>Rentals</Text>
           <Text style={styles.cardSub}>Gowns and formal wear</Text>

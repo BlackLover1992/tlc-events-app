@@ -1,7 +1,6 @@
 import React from 'react';
 import { StyleSheet, View, Text, TouchableOpacity } from 'react-native';
 import { COLORS } from '../theme';
-import { showAlert } from '../notify';
 
 const PACKAGE_ROUTES = [
   'PACKAGES',
@@ -24,11 +23,7 @@ export default function DesktopNav({ user, route, onNavigate }) {
           go: () => onNavigate('MY_BOOKINGS'),
           active: route === 'MY_BOOKINGS' || route === 'MY_BOOKING_DETAIL',
         },
-        {
-          label: 'Rentals',
-          go: () => showAlert('Coming Soon', 'Rentals screen will be in Phase 2'),
-          active: false,
-        },
+        { label: 'Rentals', go: () => onNavigate('RENTALS'), active: route === 'RENTALS' },
       ]
     : [];
 
